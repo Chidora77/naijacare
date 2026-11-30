@@ -9,7 +9,8 @@
 .card{border-radius:14px}.pill{border-radius:999px}
 </style></head>
 <body class="bg-light"><div class="container-fluid app-shell py-3">
-<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare</h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare <span class="badge bg-success">LIVE</span></h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
+<div id="status" class="alert alert-info">Live mode: login calls <b>/api/patients?pat_id=</b> / <b>/api/doctors?doctor_id=</b> / <b>/api/pharmacies?pharmacy_id=</b></div>
 
 <!-- LOGIN - ONE BLOCK ONLY -->
 <div id="loginCard" class="card p-3 mb-3"><h5>LOG IN AS</h5>
@@ -39,13 +40,14 @@
 <!-- HOME -->
 <div id="home" style="display:none">
 <div class="alert alert-success">Welcome, <b id="welcomeName"></b> — <span id="welcomeId"></span> | Home: <span id="welcomeState"></span></div>
-<div class="d-flex gap-2 pill-row mb-3 flex-wrap">
-<button class="btn btn-primary pill" onclick="openChat()">Chat</button>
-<button class="btn btn-outline-primary pill" onclick="showSection('video')">Video</button>
-<button class="btn btn-outline-primary pill" onclick="openPay()">Pay</button>
-<button class="btn btn-outline-primary pill" onclick="showSection('notes')">Notes</button>
-<button class="btn btn-outline-primary pill" onclick="showSection('rx')">Referral</button>
-<button class="btn btn-outline-primary pill" onclick="showSection('rx')">Rx</button>
+<div class="card p-3 mb-3"><div class="row g-2 align-items-end"><div class="col-12 col-md-6"><label><b>You are currently in:</b> <small>(change if you travel — does NOT change your Home State)</small></label><select id="currentState" class="form-select" onchange="changeCurrentState()"></select></div><div class="col-12 col-md-6"><label><b>Show:</b></label><div><button id="btnCurrentOnly" class="btn btn-sm btn-primary" onclick="setShowAll(false)">Doctors & Pharmacies in my current state only</button> <button id="btnShowAll" class="btn btn-sm btn-outline-primary" onclick="setShowAll(true)">Show all states</button></div><small id="filterNote" class="text-muted"></small></div></div></div>
+<div class="d-flex gap-2 pill-row mb-3 flex-wrap" id="pillRow">
+<button id="pill-chat" class="btn btn-primary pill" onclick="setActivePill('chat');openChat()">Chat</button>
+<button id="pill-video" class="btn btn-outline-primary pill" onclick="setActivePill('video');showSection('video')">Video</button>
+<button id="pill-pay" class="btn btn-outline-primary pill" onclick="setActivePill('pay');openPay()">Pay</button>
+<button id="pill-notes" class="btn btn-outline-primary pill" onclick="setActivePill('notes');showSection('notes')">Notes</button>
+<button id="pill-referral" class="btn btn-outline-primary pill" onclick="setActivePill('referral');showSection('rx')">Referral</button>
+<button id="pill-rx" class="btn btn-outline-primary pill" onclick="setActivePill('rx');showSection('rx')">Rx</button>
 </div>
 <input id="searchBox" class="form-control mb-3" placeholder="Search doctors / pharmacies across all states..." oninput="renderLists()">
 <div class="row g-3">
@@ -67,6 +69,12 @@
 
 <script>
 let role='Patient', user=null, doctors=[], pharm=[], selectedDoctor=null, paid={};
+let activePill='chat', currentState='', showAllStates=false;
+function setActivePill(name){activePill=name; const map={chat:'pill-chat',video:'pill-video',pay:'pill-pay',notes:'pill-notes',referral:'pill-referral',rx:'pill-rx'}; Object.values(map).forEach(id=>{const b=document.getElementById(id); if(b){b.className='btn pill '+(map[name]===id?'btn-primary':'btn-outline-primary');}});}
+function setShowAll(v){showAllStates=v; document.getElementById('btnCurrentOnly').className='btn btn-sm '+(v?'btn-outline-primary':'btn-primary'); document.getElementById('btnShowAll').className='btn btn-sm '+(v?'btn-primary':'btn-outline-primary'); renderLists();}
+function changeCurrentState(){currentState=document.getElementById('currentState').value; renderLists();}
+function norm2(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
+
 const states=["Abia","Adamawa","Akwa Ibom","Anambra","Bauchi","Bayelsa","Benue","Borno","Cross River","Delta","Ebonyi","Edo","Ekiti","Enugu","FCT - Abuja","Gombe","Imo","Jigawa","Kaduna","Kano","Katsina","Kebbi","Kogi","Kwara","Lagos","Nasarawa","Niger","Ogun","Ondo","Osun","Oyo","Plateau","Rivers","Sokoto","Taraba","Yobe","Zamfara"];
 document.getElementById('suState').innerHTML=states.map(s=>`<option>${s}</option>`).join('');
 function norm(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
@@ -101,6 +109,8 @@ function afterLogin(){
   document.getElementById('welcomeName').textContent=user.name;
   document.getElementById('welcomeId').textContent=user.id;
   document.getElementById('welcomeState').textContent=user.home_state||'';
+  currentState = user.home_state || 'FCT - Abuja';
+  const sel=document.getElementById('currentState'); sel.innerHTML=states.map(s=>`<option ${s===currentState?'selected':''}>${s}</option>`).join('');
   loadLists();
 }
 async function loadLists(){
@@ -110,10 +120,18 @@ async function loadLists(){
 }
 function renderLists(){
   const q=(document.getElementById('searchBox').value||'').toLowerCase();
-  const dList=(Array.isArray(doctors)?doctors:[]).filter(d=>!q||JSON.stringify(d).toLowerCase().includes(q));
-  document.getElementById('doctorsList').innerHTML=dList.length? dList.map(d=>`<div class="border p-2 mb-2"><b>${d.full_name||d.name||'Doctor'}</b> - ${d.specialty||''} - ${d.state||d.home_state||''}<br>Consultation: ${d.consultation_fee? '₦'+d.consultation_fee : 'Fee not set'}<br><button class="btn btn-sm btn-primary mt-1" onclick="startChat('${d.doctor_id}')">Chat this doctor</button> <button class="btn btn-sm btn-outline-primary mt-1" onclick="showSection('video')">Video</button></div>`).join(''):'<p>No doctors from /api/doctors. Check Vercel api/ + Supabase.</p>';
-  const pList=(Array.isArray(pharm)?pharm:[]).filter(p=>!q||JSON.stringify(p).toLowerCase().includes(q));
-  document.getElementById('pharmList').innerHTML=pList.length? pList.map(p=>`<div class="border p-2 mb-2"><b>${p.pharmacy_name||p.name||'Pharmacy'}</b> - ${p.state||p.home_state||''}<br>${p.pcn_number||p.pcn||''} - ${p.pharmacist_name||''}<br><small>Subscription: ${p.subscription_status||'Not set'}</small></div>`).join(''):'<p>No pharmacies from /api/pharmacies.</p>';
+  const note=document.getElementById('filterNote');
+  // NOT hardcoded: doctors come from /api/doctors. Default = current state only (e.g. Abuja for Ike), Show all states = every state.
+  const inCurrent = (itemState) => showAllStates || norm2(itemState)===norm2(currentState);
+  const dAll=(Array.isArray(doctors)?doctors:[]);
+  const dFiltered=dAll.filter(d=>inCurrent(d.state||d.home_state));
+  const dList=dFiltered.filter(d=>!q||JSON.stringify(d).toLowerCase().includes(q));
+  if(note) note.textContent = showAllStates ? `Showing doctors & pharmacies in all states (search finds everyone).` : `Showing doctors & pharmacies in ${currentState} only — your current location. Tap "Show all states" to see Lagos, Kano, etc.`;
+  document.getElementById('doctorsList').innerHTML=dList.length? dList.map(d=>`<div class="border p-2 mb-2"><b>${d.full_name||d.name||'Doctor'}</b> - ${d.specialty||''} - ${d.state||d.home_state||''}<br>Consultation: ${d.consultation_fee? '₦'+d.consultation_fee : 'Fee not set'}<br><button class="btn btn-sm btn-primary mt-1" onclick="setActivePill('chat');startChat('${d.doctor_id}')">Chat this doctor</button> <button class="btn btn-sm btn-outline-primary mt-1" onclick="setActivePill('video');showSection('video')">Video</button></div>`).join(''):`<p>No doctors in ${showAllStates?'any state':currentState} from /api/doctors. ${showAllStates?'':'Tap "Show all states" to see doctors in other states.'}</p><p class="text-muted small">Doctors are NOT hardcoded — this list is ${dAll.length} doctor(s) from Supabase, filtered to ${showAllStates?'all states':currentState}.</p>`;
+  const pAll=(Array.isArray(pharm)?pharm:[]);
+  const pFiltered=pAll.filter(p=>inCurrent(p.state||p.home_state));
+  const pList=pFiltered.filter(p=>!q||JSON.stringify(p).toLowerCase().includes(q));
+  document.getElementById('pharmList').innerHTML=pList.length? pList.map(p=>`<div class="border p-2 mb-2"><b>${p.pharmacy_name||p.name||'Pharmacy'}</b> - ${p.state||p.home_state||''}<br>${p.pcn_number||p.pcn||''} - ${p.pharmacist_name||''}<br><small>Subscription: ${p.subscription_status||'Not set'}</small></div>`).join(''):`<p>No pharmacies in ${showAllStates?'any state':currentState}.</p>`;
 }
 function showSignup(){document.getElementById('signupBox').style.display='block';}
 async function doSignup(){
@@ -145,12 +163,20 @@ function openChatDoctor(doctorId){
   document.getElementById('medHist').textContent=`Medical History: ${user.record? (user.record.medical_notes||'No medical history shared yet') : 'Patient medical notes shared with specialist'}`;
   document.getElementById('msgs').innerHTML=`<div class="text-muted">Consultation started. ${role==='Patient'?'Doctor will reply shortly.':''}</div>`;
 }
-function backHome(){document.getElementById('chatBox').style.display='none';document.getElementById('home').style.display='block';}
+function backHome(){setActivePill('chat');document.getElementById('chatBox').style.display='none';document.getElementById('home').style.display='block';}
 function sendMsg(){const inp=document.getElementById('chatInput'); if(!inp.value.trim())return; document.getElementById('msgs').innerHTML+=`<div><b>You:</b> ${inp.value}</div>`; const t=inp.value; inp.value=''; setTimeout(()=>{const reply=role==='Patient'? 'Thanks - I have your message, but please can you provide me what is wrong with you and the severity of your situation' : 'Thanks for your message a pharmacist will be with you shortly.'; document.getElementById('msgs').innerHTML+=`<div><b>Doctor:</b> ${reply}</div>`;},600);}
 let sendingRx=false, lastRxKey='', lastRxTime=0;
 function showSection(name){
   const box=document.getElementById('sectionBox'); box.style.display='block';
-  if(name==='video'){box.innerHTML=`<h5>Video</h5><p>${selectedDoctor&&paid[user.id+'_'+selectedDoctor.doctor_id]?'Consultation already paid via Chat':'Start a paid Chat first to consult'}</p><button class="btn btn-primary" onclick="openPay()">Go to Chat to pay</button><br><label class="mt-2"><input type="checkbox"> Audio only</label>`;return;}
+  if(name==='video'){
+    const isPaid = selectedDoctor && paid[user.id+'_'+selectedDoctor.doctor_id];
+    const docName = selectedDoctor ? (selectedDoctor.full_name||'Doctor') : 'a doctor';
+    if(isPaid){
+      box.innerHTML=`<h5>Video / Audio — ${docName}</h5><p class="text-success">Consultation already paid via Chat. You can now start Video.</p><video controls style="width:100%;max-height:300px;background:#000" poster=""></video><br><label class="mt-2"><input type="checkbox" id="audioOnly"> Audio only (no camera)</label><br><button class="btn btn-success mt-2" onclick="alert('Video call would start here with '+${JSON.stringify(docName)})">Start Video Call</button> <button class="btn btn-outline-danger mt-2">End Call</button>`;
+    } else {
+      box.innerHTML=`<h5>Video / Audio</h5><p><b>Start a paid consultation first to use Video.</b></p><p>Video is unlocked after you pay for a consultation via Chat. Tap below to pay for ${docName}.</p><button class="btn btn-primary" onclick="setActivePill('pay');openPay()">Go to Chat to pay</button><br><label class="mt-2"><input type="checkbox" disabled> Audio only</label><p class="text-muted small mt-2">Video pill stays blue while you are on this Video section.</p>`;
+    }
+    return;}
   if(name==='notes'){box.innerHTML=`<h5>Notes</h5><textarea class="form-control mb-2" placeholder="Visit note..."></textarea><button class="btn btn-success">Save Note</button>`;return;}
   if(name==='rx'){
     const pharmOpts=(Array.isArray(pharm)?pharm:[]).map(p=>`<option value="${p.pharmacy_id}">${p.pharmacy_name||p.name||'Unnamed Pharmacy'} - ${p.state||''} - ${p.pcn_number||p.pcn||''}</option>`).join('');
