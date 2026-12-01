@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>NaijaCare - Live</title>
+<title>NaijaCare</title>
 <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
 <style>
 @media(max-width:767.98px){.btn{width:100%;margin-bottom:6px}.pill-row{flex-wrap:wrap}}
@@ -39,14 +39,13 @@
 <!-- HOME -->
 <div id="home" style="display:none">
 <div class="alert alert-success">Welcome, <b id="welcomeName"></b> — <span id="welcomeId"></span> | Home: <span id="welcomeState"></span></div>
-<div class="card p-3 mb-3"><div class="row g-2 align-items-end"><div class="col-12 col-md-6"><label><b>You are currently in:</b></label><select id="currentState" class="form-select" onchange="changeCurrentState()"></select></div><div class="col-12 col-md-6"><label><b>Show:</b></label><div><button id="btnCurrentOnly" class="btn btn-sm btn-primary" onclick="setShowAll(false)">Doctors & Pharmacies in my current state only</button> <button id="btnShowAll" class="btn btn-sm btn-outline-primary" onclick="setShowAll(true)">Show all states</button></div></div></div></div>
-<div class="d-flex gap-2 pill-row mb-3 flex-wrap" id="pillRow">
-<button id="pill-chat" class="btn btn-primary pill" onclick="setActivePill('chat');openChat()">Chat</button>
-<button id="pill-video" class="btn btn-outline-primary pill" onclick="setActivePill('video');startVideoGate()">Video</button>
-<button id="pill-pay" class="btn btn-outline-primary pill" onclick="setActivePill('pay');openPay()">Pay</button>
-<button id="pill-notes" class="btn btn-outline-primary pill" onclick="setActivePill('notes');showSection('notes')">Notes</button>
-<button id="pill-referral" class="btn btn-outline-primary pill" onclick="setActivePill('referral');showSection('rx')">Referral</button>
-<button id="pill-rx" class="btn btn-outline-primary pill" onclick="setActivePill('rx');showSection('rx')">Rx</button>
+<div class="d-flex gap-2 pill-row mb-3 flex-wrap">
+<button class="btn btn-primary pill" id="pill-chat" onclick="setActivePill('chat');openChat()">Chat</button>
+<button class="btn btn-outline-primary pill" onclick="showSection('video')">Video</button>
+<button class="btn btn-outline-primary pill" onclick="openPay()">Pay</button>
+<button class="btn btn-outline-primary pill" onclick="showSection('notes')">Notes</button>
+<button class="btn btn-outline-primary pill" onclick="showSection('rx')">Referral</button>
+<button class="btn btn-outline-primary pill" onclick="showSection('rx')">Rx</button>
 </div>
 <input id="searchBox" class="form-control mb-3" placeholder="Search doctors / pharmacies across all states..." oninput="renderLists()">
 <div class="row g-3">
@@ -68,12 +67,6 @@
 
 <script>
 let role='Patient', user=null, doctors=[], pharm=[], selectedDoctor=null, paid={};
-let activePill='chat', currentState='', showAllStates=false;
-function setActivePill(name){activePill=name; const map={chat:'pill-chat',video:'pill-video',pay:'pill-pay',notes:'pill-notes',referral:'pill-referral',rx:'pill-rx'}; Object.values(map).forEach(id=>{const b=document.getElementById(id); if(b){b.className='btn pill '+(map[name]===id?'btn-primary':'btn-outline-primary');}});}
-function setShowAll(v){showAllStates=v; document.getElementById('btnCurrentOnly').className='btn btn-sm '+(v?'btn-outline-primary':'btn-primary'); document.getElementById('btnShowAll').className='btn btn-sm '+(v?'btn-primary':'btn-outline-primary'); renderLists();}
-function changeCurrentState(){currentState=document.getElementById('currentState').value; try{localStorage.setItem('naijacare_current_state', currentState);}catch(e){} renderLists();}
-function norm2(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
-
 const states=["Abia","Adamawa","Akwa Ibom","Anambra","Bauchi","Bayelsa","Benue","Borno","Cross River","Delta","Ebonyi","Edo","Ekiti","Enugu","FCT - Abuja","Gombe","Imo","Jigawa","Kaduna","Kano","Katsina","Kebbi","Kogi","Kwara","Lagos","Nasarawa","Niger","Ogun","Ondo","Osun","Oyo","Plateau","Rivers","Sokoto","Taraba","Yobe","Zamfara"];
 document.getElementById('suState').innerHTML=states.map(s=>`<option>${s}</option>`).join('');
 function norm(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
@@ -108,25 +101,37 @@ function afterLogin(){
   document.getElementById('welcomeName').textContent=user.name;
   document.getElementById('welcomeId').textContent=user.id;
   document.getElementById('welcomeState').textContent=user.home_state||'';
-  currentState = (function(){ try{return localStorage.getItem('naijacare_current_state') || user.home_state || 'FCT - Abuja';}catch(e){return user.home_state || 'FCT - Abuja';} })();
-  const sel=document.getElementById('currentState'); sel.innerHTML=states.map(s=>`<option ${norm2(s)===norm2(currentState)?'selected':''}>${s}</option>`).join(''); sel.value = states.find(s=>norm2(s)===norm2(currentState)) || currentState; currentState = sel.value;
-  loadLists();
+  try{ currentState = localStorage.getItem('naijacare_current_state') || user.home_state || 'FCT - Abuja'; const sel=document.getElementById('currentState'); if(sel && typeof states!=='undefined'){ sel.innerHTML=states.map(s=>`<option ${norm2(s)===norm2(currentState)?'selected':''}>${s}</option>`).join(''); sel.value=states.find(s=>norm2(s)===norm2(currentState))||currentState; currentState=sel.value; } }catch(e){}  loadLists();
 }
+let activePill='chat', currentState='', showAllStates=false;
+function setActivePill(n){activePill=n; const m={chat:'pill-chat',video:'pill-video',pay:'pill-pay',notes:'pill-notes',referral:'pill-referral',rx:'pill-rx'}; Object.values(m).forEach(id=>{const b=document.getElementById(id); if(b) b.className='btn pill '+(m[n]===id?'btn-primary':'btn-outline-primary');});}
+function setShowAll(v){showAllStates=v; const a=document.getElementById('btnCurrentOnly'), b=document.getElementById('btnShowAll'); if(a) a.className='btn btn-sm '+(v?'btn-outline-primary':'btn-primary'); if(b) b.className='btn btn-sm '+(v?'btn-primary':'btn-outline-primary'); renderLists();}
+function changeCurrentState(){const s=document.getElementById('currentState'); if(!s) return; currentState=s.value; try{localStorage.setItem('naijacare_current_state',currentState);}catch(e){} renderLists();}
+function norm2(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
+async function fetchFast(url, ms=8000){ const c=new AbortController(); const to=setTimeout(()=>c.abort(), ms); try{ const r=await fetch(url,{signal:c.signal}); clearTimeout(to); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json(); }catch(e){ clearTimeout(to); throw e; } }
 async function loadLists(){
-  try{const r1=await fetch('/api/doctors'); doctors=await r1.json();}catch(e){doctors=[];}
-  try{const r2=await fetch('/api/pharmacies'); pharm=await r2.json();}catch(e){pharm=[];}
+  // FAST: fetch both in parallel (not one after the other), 8s timeout each, show cached list instantly if we have it
+  try{ const cached=JSON.parse(localStorage.getItem('naijacare_lists')||'null'); if(cached && cached.doctors){ doctors=cached.doctors; pharm=cached.pharm||[]; renderLists(); } }catch(e){}
+  document.getElementById('doctorsList').innerHTML = doctors.length?'': '<p class="text-muted">Loading doctors...</p>';
+  const [dRes, pRes] = await Promise.allSettled([fetchFast('/api/doctors'), fetchFast('/api/pharmacies')]);
+  let failed=false;
+  if(dRes.status==='fulfilled' && Array.isArray(dRes.value)) doctors=dRes.value; else if(!doctors.length) failed=true;
+  if(pRes.status==='fulfilled' && Array.isArray(pRes.value)) pharm=pRes.value; else if(!pharm.length) failed=true;
+  try{ localStorage.setItem('naijacare_lists', JSON.stringify({doctors, pharm, at: Date.now()})); }catch(e){}
   renderLists();
+  if(failed){ document.getElementById('doctorsList').innerHTML += '<p class="text-danger small">Could not load from server - showing saved list. <button class="btn btn-sm btn-outline-primary" onclick="loadLists()">Retry</button></p>'; }
+
 }
 function renderLists(){
   const q=(document.getElementById('searchBox').value||'').toLowerCase();
-  const note=document.getElementById('filterNote');
-  // <div class="border p-2 mb-2"><b>${d.full_name||d.name||'Doctor'}</b> - ${d.specialty||''} - ${d.state||d.home_state||''}<br>Consultation: ${d.consultation_fee? '₦'+d.consultation_fee : 'Fee not set'}<br><button class="btn btn-sm btn-primary mt-1" onclick="setActivePill('chat');startChat('${d.doctor_id}')">Chat this doctor</button> <button class="btn btn-sm btn-outline-primary mt-1" onclick="setActivePill('video');startVideoGate()">Video</button></div>`).join(''):`<p>No doctor in ${showAllStates?'any state':currentState}</p>`;
+  const inCurrent = (s) => showAllStates || norm2(s)===norm2(currentState);
+  const dAll=(Array.isArray(doctors)?doctors:[]);
+  const dList=dAll.filter(d=>inCurrent(d.state||d.home_state)).filter(d=>!q||JSON.stringify(d).toLowerCase().includes(q));
+  document.getElementById('doctorsList').innerHTML=dList.length? dList.map(d=>`<div class="border p-2 mb-2"><b>${d.full_name||d.name||'Doctor'}</b> - ${d.specialty||''} - ${d.state||d.home_state||''}<br>Consultation: ${d.consultation_fee? '₦'+d.consultation_fee : 'Fee not set'}<br><button class="btn btn-sm btn-primary mt-1" onclick="setActivePill('chat');startChat('${d.doctor_id}')">Chat this doctor</button> <button class="btn btn-sm btn-outline-primary mt-1" onclick="setActivePill('video');startVideoGate('${d.doctor_id}')">Video</button></div>`).join(''):`<p>No doctor in ${showAllStates?'any state':currentState}</p>`;
   const pAll=(Array.isArray(pharm)?pharm:[]);
-  const pFiltered=pAll.filter(p=>inCurrent(p.state||p.home_state));
-  const pList=pFiltered.filter(p=>!q||JSON.stringify(p).toLowerCase().includes(q));
-  document.getElementById('pharmList').innerHTML=pList.length? pList.map(p=>`<div class="border p-2 mb-2"><b>${p.pharmacy_name||p.name||'Pharmacy'}</b> - ${p.state||p.home_state||''}<br>${p.pcn_number||p.pcn||''} - ${p.pharmacist_name||''}<br><small>Subscription: ${p.subscription_status||'Not set'}</small></div>`).join(''):`<p>No pharmacy in ${showAllStates?'any state':currentState}</p>`;
-}
-function showSignup(){document.getElementById('signupBox').style.display='block';}
+  const pList=pAll.filter(pp=>inCurrent(pp.state||pp.home_state)).filter(pp=>!q||JSON.stringify(pp).toLowerCase().includes(q));
+  document.getElementById('pharmList').innerHTML=pList.length? pList.map(pp=>`<div class="border p-2 mb-2"><b>${pp.pharmacy_name||pp.name||'Pharmacy'}</b> - ${pp.state||pp.home_state||''}<br>${pp.pcn_number||pp.pcn||''} - ${pp.pharmacist_name||''}<br><small>Subscription: ${pp.subscription_status||'Not set'}</small></div>`).join(''):`<p>No pharmacy in ${showAllStates?'any state':currentState}</p>`;
+}function showSignup(){document.getElementById('signupBox').style.display='block';}
 async function doSignup(){
   const body={pat_id:'PAT-'+Math.floor(100+Math.random()*900), full_name:document.getElementById('suName').value, phone:document.getElementById('suPhone').value, home_state:document.getElementById('suState').value, home_address:document.getElementById('suAddr').value, medical_notes:document.getElementById('suNotes').value};
   const res=await fetch('/api/patients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
@@ -146,16 +151,6 @@ function startChat(doctorId){
   document.getElementById('payBtn').textContent=fee? `Pay ₦${fee}` : 'Continue to Chat (No fee set)';
   window.scrollTo(0,0);
 }
-function startVideoGate(){
-  // Whichever clicked first - Chat OR Video - must pay first. Once paid, both work.
-  if(!selectedDoctor && doctors.length) selectedDoctor=doctors[0];
-  if(!selectedDoctor){ alert('Select a doctor first - tap Chat this doctor'); return; }
-  const key=user.id+'_'+selectedDoctor.doctor_id;
-  if(paid[key]){ showSection('video'); return; }
-  // Not paid -> redirect to Pay (same Pay sheet as Chat)
-  setActivePill('pay');
-  startChat(selectedDoctor.doctor_id);
-}
 function openPay(){ if(!selectedDoctor && doctors.length) selectedDoctor=doctors[0]; if(selectedDoctor) startChat(selectedDoctor.doctor_id); else alert('Select a doctor first - tap Chat this doctor'); }
 function confirmPay(){ const key=user.id+'_'+selectedDoctor.doctor_id; paid[key]=true; try{localStorage.setItem('naijacare_paid',JSON.stringify(paid));}catch(e){} document.getElementById('payBox').style.display='none'; openChatDoctor(selectedDoctor.doctor_id); }
 function openChat(doctorId){ if(doctorId) return startChat(doctorId); if(doctors.length) return startChat(doctors[0].doctor_id); alert('No doctor selected - tap Chat this doctor on a doctor card'); }
@@ -166,20 +161,12 @@ function openChatDoctor(doctorId){
   document.getElementById('medHist').textContent=`Medical History: ${user.record? (user.record.medical_notes||'No medical history shared yet') : 'Patient medical notes shared with specialist'}`;
   document.getElementById('msgs').innerHTML=`<div class="text-muted">Consultation started. ${role==='Patient'?'Doctor will reply shortly.':''}</div>`;
 }
-function backHome(){setActivePill('chat');document.getElementById('chatBox').style.display='none';document.getElementById('home').style.display='block';}
+function backHome(){document.getElementById('chatBox').style.display='none';document.getElementById('home').style.display='block';}
 function sendMsg(){const inp=document.getElementById('chatInput'); if(!inp.value.trim())return; document.getElementById('msgs').innerHTML+=`<div><b>You:</b> ${inp.value}</div>`; const t=inp.value; inp.value=''; setTimeout(()=>{const reply=role==='Patient'? 'Thanks - I have your message, but please can you provide me what is wrong with you and the severity of your situation' : 'Thanks for your message a pharmacist will be with you shortly.'; document.getElementById('msgs').innerHTML+=`<div><b>Doctor:</b> ${reply}</div>`;},600);}
 let sendingRx=false, lastRxKey='', lastRxTime=0;
 function showSection(name){
   const box=document.getElementById('sectionBox'); box.style.display='block';
-  if(name==='video'){
-    const isPaid = selectedDoctor && paid[user.id+'_'+selectedDoctor.doctor_id];
-    const docName = selectedDoctor ? (selectedDoctor.full_name||'Doctor') : 'a doctor';
-    if(isPaid){
-      box.innerHTML=`<h5>Video / Audio — ${docName}</h5><p class="text-success">Consultation already paid via Chat. You can now start Video.</p><video controls style="width:100%;max-height:300px;background:#000" poster=""></video><br><label class="mt-2"><input type="checkbox" id="audioOnly"> Audio only (no camera)</label><br><button class="btn btn-success mt-2" onclick="alert('Video call would start here with '+${JSON.stringify(docName)})">Start Video Call</button> <button class="btn btn-outline-danger mt-2">End Call</button>`;
-    } else {
-      box.innerHTML=`<h5>Video / Audio</h5><p><b>Start a paid consultation first to use Video.</b></p><p>Video is unlocked after you pay for a consultation via Chat. Tap below to pay for ${docName}.</p><button class="btn btn-primary" onclick="setActivePill('pay');openPay()">Go to Chat to pay</button><br><label class="mt-2"><input type="checkbox" disabled> Audio only</label><p class="text-muted small mt-2">Video pill stays blue while you are on this Video section.</p>`;
-    }
-    return;}
+  if(name==='video'){box.innerHTML=`<h5>Video</h5><p>${selectedDoctor&&paid[user.id+'_'+selectedDoctor.doctor_id]?'Consultation already paid via Chat':'Start a paid Chat first to consult'}</p><button class="btn btn-primary" onclick="openPay()">Go to Chat to pay</button><br><label class="mt-2"><input type="checkbox"> Audio only</label>`;return;}
   if(name==='notes'){box.innerHTML=`<h5>Notes</h5><textarea class="form-control mb-2" placeholder="Visit note..."></textarea><button class="btn btn-success">Save Note</button>`;return;}
   if(name==='rx'){
     const pharmOpts=(Array.isArray(pharm)?pharm:[]).map(p=>`<option value="${p.pharmacy_id}">${p.pharmacy_name||p.name||'Unnamed Pharmacy'} - ${p.state||''} - ${p.pcn_number||p.pcn||''}</option>`).join('');
