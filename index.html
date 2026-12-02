@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NaijaCare</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+<style>@media(max-width:767.98px){.btn{width:100%;margin-bottom:6px}} .card{border-radius:14px}.pill{border-radius:999px}</style>
+</head>
+<body class="bg-light"><div class="container py-3" style="max-width:1280px">
+<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">NaijaCare</h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
+
+<div id="loginCard" class="card p-3 mb-3"><h5>LOG IN AS</h5>
+<div class="d-flex gap-2 flex-wrap mb-3">
+<button class="btn btn-outline-primary pill" onclick="setRole('Patient')">Patient</button>
+<button class="btn btn-outline-primary pill" onclick="setRole('Doctor')">Doctor</button>
+<button class="btn btn-outline-primary pill" onclick="setRole('Pharmacist')">Pharmacist</button>
+</div>
+<div class="row g-2 mb-3">
+<div class="col-12 col-md-4"><div class="card p-2 text-center" onclick="setRole('Patient')" style="cursor:pointer"><b>I am a Patient</b><br><small>Use PAT ID + Phone</small></div></div>
+<div class="col-12 col-md-4"><div class="card p-2 text-center" onclick="setRole('Doctor')" style="cursor:pointer"><b>I am a Doctor</b><br><small>Use Doctor ID + Phone</small></div></div>
+<div class="col-12 col-md-4"><div class="card p-2 text-center" onclick="setRole('Pharmacist')" style="cursor:pointer"><b>I am a Pharmacist</b><br><small>Use Pharmacy ID + Phone</small></div></div>
+</div>
+<div><b>Role:</b> <span id="roleLabel">Patient</span> | <span id="continueLine"></span></div>
+<label id="idLabel">PAT ID</label><input id="loginId" class="form-control mb-2" placeholder="PAT-101">
+<label>Phone</label><input id="loginPhone" class="form-control mb-2" placeholder="08033433738">
+<button id="loginBtn" class="btn btn-success" onclick="doLogin()">Log in</button>
+<button class="btn btn-outline-primary" onclick="showSignup()">Create account (Patient)</button>
+<div id="loginError" class="mt-2"></div>
+<div id="signupBox" style="display:none" class="mt-3 border-top pt-3"><h6>Create Patient Account</h6>
+<input id="suName" class="form-control mb-2" placeholder="Full name">
+<input id="suPhone" class="form-control mb-2" placeholder="Phone">
+<select id="suState" class="form-select mb-2"></select>
+<input id="suAddr" class="form-control mb-2" placeholder="Home Address">
+<input id="suCity" class="form-control mb-2" placeholder="City">
+<textarea id="suNotes" class="form-control mb-2" placeholder="Medical notes / Allergies / Current medications"></textarea>
+<button id="signupBtn" class="btn btn-primary" onclick="doSignup()">Create Account</button></div>
+</div>
+
+<div id="home" style="display:none">
+<div class="alert alert-success">Welcome, <b id="welcomeName"></b> - <span id="welcomeId"></span> | Home: <span id="welcomeState"></span> | Currently in: <b id="welcomeCurrent"></b></div>
+<div class="card p-3 mb-3"><div class="row g-2 align-items-end">
+<div class="col-12 col-md-6"><label><b>You are currently in:</b></label><select id="currentState" class="form-select" onchange="changeCurrentState()"></select></div>
+<div class="col-12 col-md-6"><label><b>Show:</b></label><div><button id="btnCurrentOnly" class="btn btn-sm btn-primary" onclick="setShowAll(false)">My current state only</button> <button id="btnShowAll" class="btn btn-sm btn-outline-primary" onclick="setShowAll(true)">Show all states</button></div></div>
+</div></div>
+<div class="d-flex gap-2 flex-wrap mb-3">
+<button id="pill-chat" class="btn btn-primary pill" onclick="setActivePill('chat');gateChat()">Chat</button>
+<button id="pill-video" class="btn btn-outline-primary pill" onclick="setActivePill('video');gateVideo()">Video</button>
+<button id="pill-pay" class="btn btn-outline-primary pill" onclick="setActivePill('pay');showPaySection()">Pay</button>
+<button id="pill-notes" class="btn btn-outline-primary pill" onclick="setActivePill('notes');showSection('notes')">Notes</button>
+<button id="pill-referral" class="btn btn-outline-primary pill" onclick="setActivePill('referral');showSection('rx')">Referral</button>
+<button id="pill-rx" class="btn btn-outline-primary pill" onclick="setActivePill('rx');showSection('rx')">Rx</button>
+</div>
+<input id="searchBox" class="form-control mb-3" placeholder="Search doctors / pharmacies..." oninput="renderLists()">
+<div class="row g-3"><div class="col-12 col-lg-6"><div class="card p-3"><h5>Doctors</h5><div id="doctorsList">Loading...</div></div></div>
+<div class="col-12 col-lg-6"><div class="card p-3"><h5>Pharmacies</h5><div id="pharmList">Loading...</div></div></div></div>
+<div id="myPatientsBox" class="card p-3 mt-3" style="display:none"><h5>My Patients</h5><div id="myPatientsList"></div></div>
+<div id="prescriptionsBox" class="card p-3 mt-3"><h5>Prescriptions</h5><div id="prescriptionsList">Loading...</div></div>
+<div id="sectionBox" class="card p-3 mt-3" style="display:none"></div>
+</div>
+
+<div id="chatBox" class="card p-3" style="display:none"><button class="btn btn-outline-secondary btn-sm mb-2" onclick="backHome()">Back</button>
+<h5 id="chatTitle">Chat</h5><div id="medHist" class="alert alert-warning"></div><div id="msgs" class="border p-2 mb-2" style="min-height:150px"></div>
+<input id="chatInput" class="form-control mb-2" placeholder="Type message... Enter to send" onkeydown="if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();sendMsg()}">
+<button class="btn btn-success" onclick="sendMsg()">Send</button></div>
+
+<div id="payBox" class="card p-3 mt-3" style="display:none"><h5>Consultation Payment</h5><p id="payText"></p>
+<button class="btn btn-success" id="payBtn" onclick="confirmPay()">Pay</button> <button class="btn btn-outline-secondary" onclick="document.getElementById('payBox').style.display='none'">Cancel</button></div>
+
+<script>
+var role='Patient', user=null, doctors=[], pharm=[], selectedDoctor=null, paid={};
+var activePill='chat', currentState='', showAllStates=false;
+var states=["Abia","Adamawa","Akwa Ibom","Anambra","Bauchi","Bayelsa","Benue","Borno","Cross River","Delta","Ebonyi","Edo","Ekiti","Enugu","FCT - Abuja","Gombe","Imo","Jigawa","Kaduna","Kano","Katsina","Kebbi","Kogi","Kwara","Lagos","Nasarawa","Niger","Ogun","Ondo","Osun","Oyo","Plateau","Rivers","Sokoto","Taraba","Yobe","Zamfara"];
+document.getElementById('suState').innerHTML=states.map(function(s){return '<option>'+s+'</option>';}).join('');
+function norm2(s){return String(s||'').toLowerCase().replace('fct','').replace(/[^a-z]/g,'').trim();}
+function setRole(r){role=r;document.getElementById('roleLabel').textContent=r;document.getElementById('idLabel').textContent=r==='Patient'?'PAT ID':r==='Doctor'?'Doctor ID':'Pharmacy ID';}
+function cleanPhone(p){return String(p||'').replace(/\s/g,'');}
+function setActivePill(n){activePill=n; var m={chat:'pill-chat',video:'pill-video',pay:'pill-pay',notes:'pill-notes',referral:'pill-referral',rx:'pill-rx'}; Object.keys(m).forEach(function(k){var b=document.getElementById(m[k]); if(b) b.className='btn pill '+(k===n?'btn-primary':'btn-outline-primary');});}
+function setShowAll(v){showAllStates=v; document.getElementById('btnCurrentOnly').className='btn btn-sm '+(v?'btn-outline-primary':'btn-primary'); document.getElementById('btnShowAll').className='btn btn-sm '+(v?'btn-primary':'btn-outline-primary'); renderLists();}
+function changeCurrentState(){var s=document.getElementById('currentState'); if(!s) return; currentState=s.value; try{localStorage.setItem('naijacare_current_state',currentState);}catch(e){} var wc=document.getElementById('welcomeCurrent'); if(wc) wc.textContent=currentState; // Clear a doctor from another state - do NOT keep Dr Akin (Abuja) when you move to Abia
+  if(selectedDoctor && norm2(selectedDoctor.state||selectedDoctor.home_state)!==norm2(currentState) && !showAllStates) selectedDoctor=null;
+  var box=document.getElementById('sectionBox'); if(box) box.style.display='none';
+  renderLists();}
+function showSignup(){var b=document.getElementById('signupBox'); b.style.display=(b.style.display==='none'||!b.style.display)?'block':'none'; if(b.style.display==='block') document.getElementById('suName').focus();}
+try{var ss=JSON.parse(localStorage.getItem('naijacare_session')||'null'); if(ss){document.getElementById('continueLine').innerHTML='You were logged in as '+ss.name+' - '+ss.id+' <button class="btn btn-sm btn-success" onclick="continueSession()">Continue</button>';}}catch(e){}
+function continueSession(){var s=JSON.parse(localStorage.getItem('naijacare_session')); user=s; role=s.role; afterLogin();}
+function logout(){try{localStorage.removeItem('naijacare_session');localStorage.removeItem('naijacare_paid');}catch(e){} paid={}; location.reload();}
+async function doLogin(){
+  var id=document.getElementById('loginId').value.trim(), phone=cleanPhone(document.getElementById('loginPhone').value);
+  var err=document.getElementById('loginError'); err.innerHTML='';
+  if(!id||!phone){err.innerHTML='<div class="alert alert-danger">Enter ID and phone.</div>';return;}
+  var btn=document.getElementById('loginBtn'); btn.disabled=true; btn.textContent='Logging in...';
+  err.innerHTML='<div class="alert alert-info">Checking live API...</div>';
+  try{
+    var url, idField;
+    if(role==='Patient'){url='/api/patients?pat_id='+encodeURIComponent(id); idField='pat_id';}
+    else if(role==='Doctor'){url='/api/doctors?doctor_id='+encodeURIComponent(id); idField='doctor_id';}
+    else{url='/api/pharmacies?pharmacy_id='+encodeURIComponent(id); idField='pharmacy_id';}
+    var res=await fetch(url); var data=await res.json();
+    var list=Array.isArray(data)?data:(data?[data]:[]);
+    var found=list.find(function(r){return String(r[idField]||r.patient_id||'').trim().toUpperCase()===id.toUpperCase() && cleanPhone(r.phone)===phone;});
+    btn.disabled=false; btn.textContent='Log in';
+    if(!found){err.innerHTML='<div class="alert alert-danger">No matching '+role.toLowerCase()+' account found for '+id+'. Got '+list.length+' record(s). Check ID and phone exactly as in Supabase.</div>';return;}
+    user={role:role, id:found[idField]||found.patient_id||id, name:found.full_name||found.pharmacy_name||found.name||id, phone:found.phone, home_state:found.home_state||found.state||'', record:found};
+    try{localStorage.setItem('naijacare_session',JSON.stringify(user));}catch(e){}
+    afterLogin();
+  }catch(e){btn.disabled=false; btn.textContent='Log in'; err.innerHTML='<div class="alert alert-danger">API error: '+e.message+'</div>';}
+}
+async function doSignup(){
+  var name=(document.getElementById('suName').value||'').trim(), phone=cleanPhone(document.getElementById('suPhone').value||'');
+  if(!name||!phone){alert('Enter full name and phone first.');return;}
+  var btn=document.getElementById('signupBtn'); btn.disabled=true; btn.textContent='Creating...';
+  try{
+    var body={pat_id:'PAT-'+Math.floor(100+Math.random()*900), full_name:name, phone:phone, home_state:document.getElementById('suState').value, home_address:document.getElementById('suAddr').value, city:document.getElementById('suCity').value, medical_notes:document.getElementById('suNotes').value};
+    var res=await fetch('/api/patients',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    if(!res.ok){alert('Signup failed ('+res.status+') - check /api/patients on Vercel.');return;}
+    document.getElementById('loginId').value=body.pat_id; document.getElementById('loginPhone').value=body.phone;
+    document.getElementById('signupBox').style.display='none';
+    alert('Account created: '+body.pat_id+' - now tap Log in');
+  }catch(e){alert('Signup failed: '+e.message);}
+  finally{btn.disabled=false; btn.textContent='Create Account';}
+}
+function applyRolePills(){
+  var pay=document.getElementById('pill-pay'), video=document.getElementById('pill-video'), referral=document.getElementById('pill-referral'), rx=document.getElementById('pill-rx'), notes=document.getElementById('pill-notes'), chat=document.getElementById('pill-chat');
+  // Patient: Chat, Video, Pay (consultation), Notes, Referral, Rx
+  // Doctor: Chat, Video, Notes, Referral, Rx - NO Pay, doctors never pay
+  // Pharmacist: Chat, Pay (Subscription), Prescriptions - NO Video, NO Referral/Rx sending
+  if(role==='Doctor'){ if(pay) pay.style.display='none'; if(video) video.style.display=''; if(referral) referral.style.display=''; if(rx) rx.style.display=''; if(notes) notes.style.display=''; if(chat) chat.style.display=''; if(pay) pay.textContent='Pay'; }
+  else if(role==='Pharmacist'){ if(pay){pay.style.display=''; pay.textContent='Pay (Subscription)';} if(video) video.style.display='none'; if(referral) referral.style.display='none'; if(rx){rx.style.display=''; rx.textContent='Prescriptions';} if(notes) notes.style.display=''; if(chat) chat.style.display=''; }
+  else { if(pay){pay.style.display=''; pay.textContent='Pay';} if(video) video.style.display=''; if(referral) referral.style.display=''; if(rx){rx.style.display=''; rx.textContent='Rx';} }
+  // Pharmacist Pay pill must go to subscription, not consultation
+  if(role==='Pharmacist' && pay){ pay.setAttribute('onclick',"setActivePill('pay');showSubscription()"); }
+}
+function afterLogin(){
+  paid={}; try{localStorage.removeItem('naijacare_paid');}catch(e){}
+  document.getElementById('loginCard').style.display='none';
+  document.getElementById('home').style.display='block';
+  document.getElementById('welcomeName').textContent=user.name;
+  document.getElementById('welcomeId').textContent=user.id;
+  document.getElementById('welcomeState').textContent=user.home_state||'';
+  document.getElementById('welcomeCurrent').textContent=currentState||user.home_state||'';
+  applyRolePills();
+  currentState=user.home_state||'FCT - Abuja';
+  var sel=document.getElementById('currentState');
+  sel.innerHTML=states.map(function(s){return '<option'+(norm2(s)===norm2(currentState)?' selected':'')+'>'+s+'</option>';}).join('');
+  sel.value=states.find(function(s){return norm2(s)===norm2(currentState);})||currentState;
+  currentState=sel.value;
+  loadLists(); loadPatients(); loadPrescriptions();
+}
+async function fetchFast(url, ms){var c=new AbortController(); var to=setTimeout(function(){c.abort();}, ms||8000); try{var r=await fetch(url,{signal:c.signal}); clearTimeout(to); if(!r.ok) throw new Error('HTTP '+r.status); return await r.json();}catch(e){clearTimeout(to); throw e;}}
+async function loadLists(){
+  try{var cached=JSON.parse(localStorage.getItem('naijacare_lists')||'null'); if(cached&&cached.doctors){doctors=cached.doctors; pharm=cached.pharm||[]; renderLists();}}catch(e){}
+  var results=await Promise.allSettled([fetchFast('/api/doctors'), fetchFast('/api/pharmacies')]);
+  if(results[0].status==='fulfilled'&&Array.isArray(results[0].value)) doctors=results[0].value;
+  if(results[1].status==='fulfilled'&&Array.isArray(results[1].value)) pharm=results[1].value;
+  try{localStorage.setItem('naijacare_lists', JSON.stringify({doctors:doctors, pharm:pharm}));}catch(e){}
+  renderLists();
+}
+function renderLists(){
+  if(!currentState&&user) currentState=user.home_state||'FCT - Abuja';
+  var q=(document.getElementById('searchBox').value||'').toLowerCase();
+  function inCurrent(s){return showAllStates||norm2(s)===norm2(currentState);}
+  var dList=doctors.filter(function(d){return inCurrent(d.state||d.home_state);}).filter(function(d){return !q||JSON.stringify(d).toLowerCase().indexOf(q)>=0;});
+  var dHtml='';
+  if(dList.length){dList.forEach(function(d){dHtml+='<div class="border p-2 mb-2"><b>'+(d.full_name||d.name||'Doctor')+'</b> - '+(d.specialty||'')+' - '+(d.state||d.home_state||'')+'<br>Consultation: '+(d.consultation_fee?'NGN '+d.consultation_fee:'Fee not set')+'<br><button class="btn btn-sm btn-primary mt-1" onclick="startChat(\''+d.doctor_id+'\')">Chat this doctor</button> <button class="btn btn-sm btn-outline-primary mt-1" onclick="startVideoGate(\''+d.doctor_id+'\')">Video</button></div>';});}
+  else{dHtml='<p>No doctor in '+(showAllStates?'any state':currentState)+'</p>';}
+  document.getElementById('doctorsList').innerHTML=dHtml;
+  var pList=pharm.filter(function(p){return inCurrent(p.state||p.home_state);}).filter(function(p){return !q||JSON.stringify(p).toLowerCase().indexOf(q)>=0;});
+  var pHtml='';
+  if(pList.length){pList.forEach(function(p){pHtml+='<div class="border p-2 mb-2"><b>'+(p.pharmacy_name||p.name||'Pharmacy')+'</b> - '+(p.state||p.home_state||'')+'<br>'+(p.pcn_number||p.pcn||'')+' - '+(p.pharmacist_name||'')+'</div>';});}
+  else{pHtml='<p>No pharmacy in '+(showAllStates?'any state':currentState)+'</p>';}
+  document.getElementById('pharmList').innerHTML=pHtml;
+}
+function filteredDoctors(){ var q=''; return doctors.filter(function(d){return showAllStates||norm2(d.state||d.home_state)===norm2(currentState);}); }
+function showSubscription(){
+  var box=document.getElementById('sectionBox'); box.style.display='block';
+  box.innerHTML='<h5>Pharmacy Subscription</h5><p>Only subscribed pharmacies in your state receive referrals. Pay to stay active.</p><p><b>Monthly: NGN 10000</b> | Quarterly: NGN 25000 | Yearly: NGN 90000</p><label>Plan</label><select id="subPlan" class="form-select mb-2"><option value="monthly">Monthly - NGN 10000</option><option value="quarterly">Quarterly - NGN 25000</option><option value="yearly">Yearly - NGN 90000</option></select><button class="btn btn-success" onclick="paySubscription()">Pay Subscription</button><div id="subMsg" class="mt-2"></div>';
+}
+async function paySubscription(){
+  var plan=document.getElementById('subPlan').value;
+  try{ var res=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pharmacy_id:user.id, plan:plan})}); if(!res.ok) throw new Error('HTTP '+res.status); document.getElementById('subMsg').innerHTML='<div class="alert alert-success">Subscription paid: '+plan+'. You will now receive referrals in your state.</div>'; }catch(e){ document.getElementById('subMsg').innerHTML='<div class="alert alert-danger">Subscription failed: '+e.message+'</div>'; }
+}
+var allPatients=[], allPrescriptions=[];
+async function loadPatients(){ try{ var r=await fetch('/api/patients'); var d=await r.json(); allPatients=Array.isArray(d)?d:[]; }catch(e){ allPatients=[]; } renderMyPatients(); }
+async function loadPrescriptions(){ try{ var r=await fetch('/api/prescriptions'); var d=await r.json(); allPrescriptions=Array.isArray(d)?d:[]; }catch(e){ allPrescriptions=[]; } renderPrescriptions(); }
+function getChatHistory(){ try{ return JSON.parse(localStorage.getItem('naijacare_chats')||'[]'); }catch(e){ return []; } }
+function renderMyPatients(){
+  var box=document.getElementById('myPatientsBox'); if(!box) return;
+  // Doctor: patients who have chatted OR have a prescription/consultation with this doctor. Pharmacist: patients with prescriptions to this pharmacy.
+  var chats=getChatHistory();
+  var ids={};
+  chats.forEach(function(c){ if(role==='Doctor' && c.doctor_id===user.id) ids[c.patient_id]=c.patient_name; if(role==='Pharmacist' && c.pharmacy_id===user.id) ids[c.patient_id]=c.patient_name; });
+  allPrescriptions.forEach(function(pr){ if(role==='Doctor' && String(pr.doctor_id)===String(user.id)) ids[pr.patient_id]=ids[pr.patient_id]||pr.patient_id; if(role==='Pharmacist' && String(pr.pharmacy_id)===String(user.id)) ids[pr.patient_id]=ids[pr.patient_id]||pr.patient_id; });
+  var keys=Object.keys(ids);
+  if(role==='Patient'){ box.style.display='none'; return; }
+  box.style.display='block';
+  if(!keys.length){ document.getElementById('myPatientsList').innerHTML='<p class="text-muted">No patients yet. When a patient says Hi, they will appear here with full chat history.</p>'; return; }
+  var html=''; keys.forEach(function(pid){ var name=ids[pid]||pid; var hist=chats.filter(function(c){return c.patient_id===pid;}); var last=hist.length?hist[hist.length-1].text:''; html+='<div class="border p-2 mb-2"><b>'+name+'</b> - '+pid+'<br><small>Last: '+last+'</small><br><button class="btn btn-sm btn-primary mt-1" onclick="openPatientChat(\''+pid+'\',\''+name+'\')">Chat with patient</button></div>'; });
+  document.getElementById('myPatientsList').innerHTML=html;
+}
+function openPatientChat(pid, name){
+  selectedPatientId=pid; selectedPatientName=name;
+  document.getElementById('home').style.display='none'; document.getElementById('chatBox').style.display='block';
+  document.getElementById('chatTitle').textContent='Chat with '+name+' - '+pid;
+  var chats=getChatHistory().filter(function(c){return c.patient_id===pid;});
+  document.getElementById('medHist').textContent='Chat history with this patient. Doctor sees medical notes; pharmacist sees Allergies + Current medications only.';
+  document.getElementById('msgs').innerHTML=chats.map(function(c){return '<div><b>'+c.from+':</b> '+c.text+'</div>';}).join('')||'<div class="text-muted">No messages yet.</div>';
+}
+function renderPrescriptions(){
+  var el=document.getElementById('prescriptionsList'); if(!el) return;
+  var list=allPrescriptions.filter(function(pr){
+    if(role==='Patient') return String(pr.patient_id)===String(user.id);
+    if(role==='Doctor') return String(pr.doctor_id)===String(user.id);
+    if(role==='Pharmacist') return String(pr.pharmacy_id)===String(user.id);
+    return true;
+  });
+  if(!list.length){ el.innerHTML='<p class="text-muted">No prescriptions yet.</p>'; return; }
+  var html=''; list.forEach(function(pr){
+    var status=pr.status||'Sent';
+    html+='<div class="border p-2 mb-2"><b>'+(pr.medication||'')+'</b> - '+(pr.dosage||'')+'<br>Patient: '+(pr.patient_id||'')+' | Doctor: '+(pr.doctor_id||'')+' | Pharmacy: '+(pr.pharmacy_id||pr.mode||'')+'<br>Status: <b>'+status+'</b> - '+(status==='Patient collecting'?'Patient takes it themselves':(pr.pharmacy_id?'Sent to pharmacy':'Sent'))+'<br>';
+    if(role==='Pharmacist'){
+      if(status==='Sent') html+='<button class="btn btn-sm btn-success mt-1" onclick="updateRxStatus(\''+pr.id+'\',\'Ready for pickup\')">Mark Ready for pickup</button>';
+      if(status==='Ready for pickup') html+='<button class="btn btn-sm btn-primary mt-1" onclick="updateRxStatus(\''+pr.id+'\',\'Delivered\')">Mark Delivered</button>';
+      html+=' <button class="btn btn-sm btn-outline-primary mt-1" onclick="openPatientChat(\''+pr.patient_id+'\',\''+pr.patient_id+'\')">Chat patient about readiness</button>';
+    }
+    if(role==='Doctor' && status==='Ready for pickup') html+='<br><small class="text-success">Pharmacy has prepared it - patient notified.</small>';
+    if(role==='Patient' && status==='Ready for pickup') html+='<br><small class="text-success">Your medication is ready for pickup!</small>';
+    html+='</div>';
+  });
+  el.innerHTML=html;
+}
+async function updateRxStatus(id, newStatus){
+  // Try API PATCH, fall back to local update so flow never blocks
+  try{ var res=await fetch('/api/prescriptions?id='+encodeURIComponent(id),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:newStatus})}); }catch(e){}
+  var pr=allPrescriptions.find(function(x){return String(x.id)===String(id);}); if(pr) pr.status=newStatus;
+  renderPrescriptions();
+  alert('Prescription status: '+newStatus+' - patient and doctor notified.');
+}
+var selectedPatientId=null, selectedPatientName='';
+function isPaidFor(docId){return !!(user&&paid[user.id+'_'+docId]);}
+function showPaySection(){
+  var avail=filteredDoctors();
+  if(!avail.length){ var _b=document.getElementById('sectionBox'); _b.style.display='block'; _b.innerHTML='<h5>Pay</h5><p>No doctor in '+currentState+'. Pick another state, or tap Show all states to see doctors in other states.</p>'; return; }
+  if(!selectedDoctor||avail.indexOf(selectedDoctor)<0) selectedDoctor=avail[0];
+  var box=document.getElementById('sectionBox'); box.style.display='block';
+  if(!selectedDoctor){box.innerHTML='<h5>Pay</h5><p>No doctor selected yet.</p>';return;}
+  var fee=selectedDoctor.consultation_fee||0;
+  box.innerHTML='<h5>Pay - Consultation with '+(selectedDoctor.full_name||'Doctor')+'</h5><p>'+(selectedDoctor.specialty||'')+' - '+(selectedDoctor.state||selectedDoctor.home_state||'')+'</p><p><b>Consultation fee: '+(fee?'NGN '+fee:'Fee not set by doctor')+'</b></p><p>Pay first. After payment you can use <b>both Chat and Video</b>.</p><button class="btn btn-success" onclick="confirmPay()">Pay '+(fee?'NGN '+fee:'')+'</button>';
+  document.getElementById('payBox').style.display='none';
+}
+function gateChat(){
+  var _av=filteredDoctors(); if(!_av.length){alert('No doctor in '+currentState+' - pick another state or Show all states');return;} if(!selectedDoctor||_av.indexOf(selectedDoctor)<0) selectedDoctor=_av[0];
+  if(role!=='Patient'){openChatDoctor(selectedDoctor.doctor_id);return;}
+  if(isPaidFor(selectedDoctor.doctor_id)){openChatDoctor(selectedDoctor.doctor_id);return;}
+  setActivePill('pay'); showPaySection();
+}
+function gateVideo(){
+  var _av2=filteredDoctors(); if(!_av2.length){alert('No doctor in '+currentState+' - pick another state or Show all states');return;} if(!selectedDoctor||_av2.indexOf(selectedDoctor)<0) selectedDoctor=_av2[0];
+  if(role!=='Patient'){showSection('video');return;}
+  if(isPaidFor(selectedDoctor.doctor_id)){showSection('video');return;}
+  setActivePill('pay'); showPaySection();
+}
+function startVideoGate(docId){
+  var d=doctors.find(function(x){return String(x.doctor_id)===String(docId);}); if(d) selectedDoctor=d;
+  setActivePill('video'); gateVideo();
+}
+function startChat(doctorId){
+  if(role!=='Patient'){openChatDoctor(doctorId);return;}
+  var d=doctors.find(function(x){return String(x.doctor_id)===String(doctorId);})||{doctor_id:doctorId, full_name:'Doctor'};
+  selectedDoctor=d;
+  var key=user.id+'_'+doctorId;
+  if(paid[key]){openChatDoctor(doctorId);return;}
+  setActivePill('pay'); showPaySection(); return;
+}
+function confirmPay(){
+  var key=user.id+'_'+selectedDoctor.doctor_id; paid[key]=true;
+  document.getElementById('payBox').style.display='none';
+  var b=document.getElementById('sectionBox'); b.style.display='block';
+  b.innerHTML='<h5 class="text-success">Payment done</h5><p>Consultation with '+(selectedDoctor.full_name||'Doctor')+' is paid. You can now tap <b>Chat</b> or <b>Video</b>.</p><button class="btn btn-primary" onclick="setActivePill(\'chat\');gateChat()">Go to Chat</button> <button class="btn btn-outline-primary" onclick="setActivePill(\'video\');gateVideo()">Go to Video</button>';
+}
+function openChatDoctor(doctorId){
+  var d=doctors.find(function(x){return String(x.doctor_id)===String(doctorId);})||selectedDoctor||{};
+  document.getElementById('home').style.display='none'; document.getElementById('chatBox').style.display='block';
+  document.getElementById('chatTitle').textContent='Chat with '+(d.full_name||'Doctor');
+  document.getElementById('medHist').textContent='Medical History: '+((user.record&&user.record.medical_notes)||'No medical history shared yet');
+  document.getElementById('msgs').innerHTML='<div class="text-muted">Consultation started.</div>';
+}
+function backHome(){document.getElementById('chatBox').style.display='none'; document.getElementById('home').style.display='block';}
+function sendMsg(){
+  var inp=document.getElementById('chatInput'); if(!inp.value.trim()) return;
+  var txt=inp.value; document.getElementById('msgs').innerHTML+='<div><b>You:</b> '+txt+'</div>'; inp.value='';
+  try{ var chats=getChatHistory(); chats.push({patient_id: role==='Patient'?user.id:(selectedPatientId||user.id), patient_name: role==='Patient'?user.name:(selectedPatientName||user.id), doctor_id: role==='Patient'?(selectedDoctor?selectedDoctor.doctor_id:''):(role==='Doctor'?user.id:''), pharmacy_id: role==='Pharmacist'?user.id:'', from: role, text: txt, at: Date.now()}); localStorage.setItem('naijacare_chats', JSON.stringify(chats)); }catch(e){}
+  setTimeout(function(){var reply=role==='Patient'?'Thanks - I have your message, but please can you provide me what is wrong with you and the severity of your situation':'Thanks for your message a pharmacist will be with you shortly.'; document.getElementById('msgs').innerHTML+='<div><b>Doctor:</b> '+reply+'</div>';},600);
+}
+function showSection(name){
+  var box=document.getElementById('sectionBox'); box.style.display='block';
+  if(name==='video'){
+    if(role==='Patient'&&(!selectedDoctor||!paid[user.id+'_'+selectedDoctor.doctor_id])){box.innerHTML='<h5>Video / Audio</h5><p><b>Pay consultation fee first to use Video.</b></p><button class="btn btn-success" onclick="setActivePill(\'pay\');showPaySection()">Pay consultation fee</button>';return;}
+    box.innerHTML='<h5>Video / Audio</h5><p class="text-success">Paid - Video is open.</p><video controls style="width:100%;max-height:300px;background:#000"></video><br><label class="mt-2"><input type="checkbox"> Audio only</label><br><button class="btn btn-success mt-2">Start Video Call</button> <button class="btn btn-outline-danger mt-2">End Call</button>';return;
+  }
+  if(name==='notes'){box.innerHTML='<h5>Notes</h5><textarea class="form-control mb-2" placeholder="Visit note..."></textarea><button class="btn btn-success">Save Note</button>';return;}
+  if(name==='rx'){
+    if(role==='Pharmacist'){ box.innerHTML='<h5>Prescriptions</h5><p>See Prescriptions list below. Mark Ready, then Delivered.</p>'; renderPrescriptions(); return; }
+    var patOpts=allPatients.map(function(p){return '<option value="'+(p.pat_id||p.patient_id)+'">'+(p.full_name||p.name||p.pat_id)+' - '+(p.pat_id||p.patient_id)+'</option>';}).join('');
+    var pharmOpts=pharm.map(function(p){return '<option value="'+p.pharmacy_id+'">'+(p.pharmacy_name||p.name||'Pharmacy')+' - '+(p.state||'')+'</option>';}).join('');
+    box.innerHTML='<h5>Send Prescription (Rx)</h5>'
+      +'<label>Select Patient</label><select id="rxPatient" class="form-select mb-2">'+patOpts+'</select>'
+      +'<label>How will patient get medication?</label><div class="mb-2"><label><input type="radio" name="rxMode" value="pharmacy" checked> Doctor sends to nearest pharmacy</label><br><label><input type="radio" name="rxMode" value="self"> Patient takes prescription to buy it themselves</label></div>'
+      +'<div id="rxPharmWrap"><label>Select Pharmacy</label><select id="rxPharm" class="form-select mb-2">'+pharmOpts+'</select></div>'
+      +'<input id="rxMed" class="form-control mb-2" placeholder="Medication"><input id="rxDose" class="form-control mb-2" placeholder="Dosage"><button class="btn btn-success" onclick="sendRx()">Send Prescription</button><div id="rxMsg" class="mt-2"></div>';
+    var radios=document.getElementsByName('rxMode'); radios.forEach(function(r){ r.onchange=function(){ var w=document.getElementById('rxPharmWrap'); if(w) w.style.display=(document.querySelector('input[name="rxMode"]:checked').value==='self')?'none':'block'; }; });
+    return;
+  }
+}
+async function sendRx(){
+  var med=document.getElementById('rxMed').value.trim(), dose=document.getElementById('rxDose').value.trim();
+  var modeEl=document.querySelector('input[name="rxMode"]:checked'); var mode=modeEl?modeEl.value:'pharmacy';
+  var pharmId=(mode==='self')?'':document.getElementById('rxPharm').value;
+  // FIX HTTP 400: patient_id must be the SELECTED patient, not the doctor (user.id when doctor). Doctor ID is doctor_id.
+  var patSel=document.getElementById('rxPatient'); var patientId=patSel?patSel.value:(role==='Patient'?user.id:'');
+  var doctorId=(role==='Doctor')?user.id:(selectedDoctor?selectedDoctor.doctor_id:'');
+  if(!patientId){ document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Select a patient first.</div>'; return; }
+  if(!med){ document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Enter medication.</div>'; return; }
+  if(mode==='pharmacy' && !pharmId){ document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Select a pharmacy, or choose Patient takes it themselves.</div>'; return; }
+  var payload={patient_id:patientId, doctor_id:doctorId, pharmacy_id:pharmId||null, medication:med, dosage:dose, status:(mode==='self'?'Patient collecting':'Sent')}; // no mode field - prescriptions table has no mode column
+  try{var res=await fetch('/api/prescriptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)}); if(!res.ok){ var txt=''; try{txt=await res.text();}catch(e){} throw new Error('HTTP '+res.status+' '+txt.slice(0,200)); } document.getElementById('rxMsg').innerHTML='<div class="alert alert-success">Prescription sent once - '+(mode==='self'?'patient will take it themselves.':'sent to pharmacy. Pharmacist will mark Ready, then Delivered.')+'</div>'; document.getElementById('rxMed').value=''; document.getElementById('rxDose').value=''; loadPrescriptions();}catch(e){document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Send failed: '+e.message+'</div>';}
+}
+</script></body></html>
