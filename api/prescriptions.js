@@ -25,7 +25,7 @@ module.exports = async (req, res) => {
       medication: body.medication,
       dosage: body.dosage || '',
       status: body.status || 'Sent',
-      mode: body.mode || (body.pharmacy_id ? 'Sent to pharmacy' : 'Patient collecting'),
+      // NOTE: do NOT send 'mode' - prescriptions table has no mode column (PGRST204). Mode is shown in app from status/pharmacy_id.
     };
     // Remove null pharmacy_id if your column is NOT NULL - if it is NOT NULL, send empty string instead? Keep null, most schemas allow null.
     const { status, data } = await supa('prescriptions', { method: 'POST', body: JSON.stringify(row) });
@@ -38,7 +38,6 @@ module.exports = async (req, res) => {
     if (!id) return send(res, 400, { error: 'id required' });
     const patch = {};
     if (body.status) patch.status = body.status;
-    if (body.mode) patch.mode = body.mode;
     const { status, data } = await supa(`prescriptions?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
     return send(res, status, data);
   }
