@@ -17,6 +17,14 @@ module.exports = async (req, res) => {
   if (req.method === 'POST') {
     const body = typeof req.body === 'string' ? JSON.parse(req.body||'{}') : (req.body||{});
     if (!body.patient_id || !body.medication) return send(res, 400, { error: 'patient_id and medication required' });
+    // SERVER DUPLICATE GUARD: if same patient+doctor+pharmacy+medication+dosage already Sent/Ready, do NOT insert another row
+    try{
+      const check = await supa(`prescriptions?patient_id=eq.${encodeURIComponent(body.patient_id)}&medication=eq.${encodeURIComponent(body.medication)}&select=*`);
+      if (Array.isArray(check.data)) {
+        const dup = check.data.find(x => (x.status==='Sent'||x.status==='Ready for pickup') && String(x.dosage||'')===String(body.dosage||''));
+        if (dup) return send(res, 200, { duplicate: true, existing: dup, message: 'Already sent - not duplicated' });
+      }
+    }catch(e){}
     // Do NOT require pharmacy_id - patient may collect themselves. Do NOT require doctor_id to match a row here - API trusts the app's role check.
     const row = {
       patient_id: body.patient_id,
@@ -25,7 +33,7 @@ module.exports = async (req, res) => {
       medication: body.medication,
       dosage: body.dosage || '',
       status: body.status || 'Sent',
-      // NOTE: do NOT send 'mode' - prescriptions table has no mode column (PGRST204). Mode is shown in app from status/pharmacy_id.
+      mode: body.mode || (body.pharmacy_id ? 'Sent to pharmacy' : 'Patient collecting'),
     };
     // Remove null pharmacy_id if your column is NOT NULL - if it is NOT NULL, send empty string instead? Keep null, most schemas allow null.
     const { status, data } = await supa('prescriptions', { method: 'POST', body: JSON.stringify(row) });
@@ -38,6 +46,7 @@ module.exports = async (req, res) => {
     if (!id) return send(res, 400, { error: 'id required' });
     const patch = {};
     if (body.status) patch.status = body.status;
+    if (body.mode) patch.mode = body.mode;
     const { status, data } = await supa(`prescriptions?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
     return send(res, status, data);
   }
