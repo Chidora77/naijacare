@@ -24,11 +24,38 @@ module.exports = async (req, res) => {
     }catch(e){}
     // CRITICAL: prescriptions table key is prescription_id (NOT NULL, no default) and has NO 'mode' column.
     // So we MUST generate prescription_id and MUST NOT send mode.
+    // prescriptions table also has patient_name NOT NULL (and may have doctor_name/pharmacy_name NOT NULL).
+    // Never send null for those - fall back to IDs / 'Patient collecting' so the row saves.
+    let patientName = body.patient_name || body.patient_id;
+    let doctorName = body.doctor_name || body.doctor_id || '';
+    let pharmacyName = body.pharmacy_name || body.pharmacy_id || 'Patient collecting';
+    // If names were not sent by the app, try to look them up from Supabase so the row has real names, not just IDs.
+    try{
+      if (!body.patient_name) {
+        const pr = await supa(`patients?pat_id=eq.${encodeURIComponent(body.patient_id)}&select=full_name,name`);
+        if (Array.isArray(pr.data) && pr.data[0]) patientName = pr.data[0].full_name || pr.data[0].name || patientName;
+      }
+    }catch(e){}
+    try{
+      if (!body.doctor_name && body.doctor_id) {
+        const dr = await supa(`doctors?doctor_id=eq.${encodeURIComponent(body.doctor_id)}&select=full_name,name`);
+        if (Array.isArray(dr.data) && dr.data[0]) doctorName = dr.data[0].full_name || dr.data[0].name || doctorName;
+      }
+    }catch(e){}
+    try{
+      if (!body.pharmacy_name && body.pharmacy_id) {
+        const ph = await supa(`pharmacies?pharmacy_id=eq.${encodeURIComponent(body.pharmacy_id)}&select=pharmacy_name,name`);
+        if (Array.isArray(ph.data) && ph.data[0]) pharmacyName = ph.data[0].pharmacy_name || ph.data[0].name || pharmacyName;
+      }
+    }catch(e){}
     const row = {
       prescription_id: body.prescription_id || ('RX-' + Date.now() + '-' + Math.floor(Math.random()*1000)),
       patient_id: body.patient_id,
+      patient_name: patientName,
       doctor_id: body.doctor_id || null,
+      doctor_name: doctorName,
       pharmacy_id: body.pharmacy_id || null,
+      pharmacy_name: pharmacyName,
       medication: body.medication,
       dosage: body.dosage || '',
       status: body.status || 'Sent',
