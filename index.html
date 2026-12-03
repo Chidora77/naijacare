@@ -9,8 +9,8 @@
 .card{border-radius:14px}.pill{border-radius:999px}
 </style></head>
 <body class="bg-light"><div class="container-fluid app-shell py-3">
-<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare <span class="badge bg-success">LIVE</span></h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
-<div id="status" class="alert alert-info">Live mode: login calls <b>/api/patients?pat_id=</b> / <b>/api/doctors?doctor_id=</b> / <b>/api/pharmacies?pharmacy_id=</b></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare </h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
+
 
 <!-- LOGIN - ONE BLOCK ONLY -->
 <div id="loginCard" class="card p-3 mb-3"><h5>LOG IN AS</h5>
@@ -92,7 +92,7 @@ async function doLogin(){
     const res=await fetch(url); const data=await res.json();
     const list=Array.isArray(data)?data:(data? [data]:[]);
     const found=list.find(r=> String(r[idField]||r.patient_id||'').trim().toUpperCase()===id.toUpperCase() && cleanPhone(r.phone)===phone);
-    if(!found){err.innerHTML=`<div class="alert alert-danger">No matching ${role.toLowerCase()} account found for ${id}. Checked LIVE API ${url} - got ${list.length} record(s). Check ID and phone exactly as in Supabase, or create an account.</div>`;return;}
+    if(!found){err.innerHTML=`<div class="alert alert-danger">No matching ${role.toLowerCase()} account found for ${id}. Checked API ${url} - got ${list.length} record(s). Check ID and phone exactly as in Supabase, or create an account.</div>`;return;}
     user={role, id: found[idField]||found.patient_id||id, name: found.full_name||found.pharmacy_name||found.name||id, phone: found.phone, home_state: found.home_state||found.state||'', record: found};
     localStorage.setItem('naijacare_session', JSON.stringify(user));
     afterLogin();
@@ -269,7 +269,12 @@ async function sendRx(){
   try{
     // Generate prescription_id HERE too - so even if API is old, the row has a key. Never send 'mode' - column does not exist.
     const prescription_id='RX-'+Date.now()+'-'+Math.floor(Math.random()*1000);
-    const payload={prescription_id:prescription_id, patient_id:patientId, doctor_id:doctorId, pharmacy_id:pharmId||null, medication:med, dosage:dose, status:(mode==='self'?'Patient collecting':'Sent')};
+    const selPat=(allPatients||[]).find(function(x){return String(x.pat_id||x.patient_id)===String(patientId);});
+    const patientName=selPat?(selPat.full_name||selPat.name||patientId):patientId;
+    const doctorName=user.name||doctorId;
+    const selPharm=(pharm||[]).find(function(x){return String(x.pharmacy_id)===String(pharmId);});
+    const pharmacyName=mode==='self'?'Patient collecting':(selPharm?(selPharm.pharmacy_name||selPharm.name||pharmId):(pharmId||''));
+    const payload={prescription_id:prescription_id, patient_id:patientId, patient_name:patientName, doctor_id:doctorId, doctor_name:doctorName, pharmacy_id:pharmId||null, pharmacy_name:pharmacyName, medication:med, dosage:dose, status:(mode==='self'?'Patient collecting':'Sent')};
     const res=await fetch('/api/prescriptions',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
     const j=await res.json().catch(function(){return {};});
     if(!res.ok) throw new Error('HTTP '+res.status+' '+JSON.stringify(j).slice(0,300));
