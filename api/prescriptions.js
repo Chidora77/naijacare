@@ -86,7 +86,12 @@ module.exports = async (req, res) => {
     const patch = {};
     if (body.status) patch.status = body.status;
     // Never send mode - column does not exist.
-    const { status, data } = await supa(`prescriptions?prescription_id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    // FIX: id may be prescription_id (RX-...) or numeric id - try prescription_id first, then id column.
+    let { status, data } = await supa(`prescriptions?prescription_id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+    if (!Array.isArray(data) || data.length===0) {
+      const r2 = await supa(`prescriptions?id=eq.${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) });
+      if (Array.isArray(r2.data) && r2.data.length) { status=r2.status; data=r2.data; }
+    }
     return send(res, status, data);
   }
   return send(res, 405, { error: 'Method not allowed' });
