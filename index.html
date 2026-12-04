@@ -540,10 +540,14 @@ function renderPrescriptions(){
   el.innerHTML=html;
 }
 async function updateRxStatus(pid, newStatus){
-  try{ await fetch('/api/prescriptions?id='+encodeURIComponent(pid),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:newStatus})}); }catch(e){}
-  var pr=(allPrescriptions||[]).find(function(x){return String(x.prescription_id||x.id)===String(pid);}); if(pr) pr.status=newStatus; if(newStatus==='Ready for pickup') setRxTime(pid,'ready_at'); if(newStatus==='Delivered') setRxTime(pid,'delivered_at');
-  renderPrescriptions();
-  alert('Prescription status: '+newStatus+' - patient and doctor notified.');
+  try{
+    var res=await fetch('/api/prescriptions?id='+encodeURIComponent(pid),{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({status:newStatus, prescription_id:pid})});
+    var j=await res.json().catch(function(){return {};});
+    if(!res.ok) throw new Error('HTTP '+res.status+' '+JSON.stringify(j).slice(0,300));
+    if(newStatus==='Ready for pickup') setRxTime(pid,'ready_at'); if(newStatus==='Delivered') setRxTime(pid,'delivered_at');
+    await loadPrescriptions();
+    alert('Prescription status: '+newStatus+' - saved on server, patient will see it on refresh.');
+  }catch(e){ alert('Status NOT saved: '+e.message+' - try again. Patient still sees the old status until this saves.'); }
 }
 
 var pendingVideo=false;
@@ -576,8 +580,8 @@ function startVideoCall(){ window._videoInviteSent=false;
   if(peerObj && localStream && !peerObj.destroyed){
     // 2nd call: peer already exists, so 'open' will NOT fire again - so we MUST resend the invite here, or the other person never gets the 2nd call.
     try{ localStream.getAudioTracks().forEach(function(tr){ tr.enabled=true; }); }catch(e){}
-    try{ if(role==='Patient'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){}
-    try{ if(role==='Patient' && selectedDoctor){ fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id, sender_name:user.name||user.id, sender_role:role, receiver_id:selectedDoctor.doctor_id, body:'VIDEO CALL - I started another video call. Tap Join Video to join me now.'})}).catch(function(){}); } }catch(e){}
+    try{ if(otherPeerId() && otherPeerId()!=='naijacare-'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){}
+    try{ if(role==='Patient' && selectedDoctor){ fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id, sender_name:user.name||user.id, sender_role:role, receiver_id:selectedDoctor.doctor_id, body:'VIDEO CALL - I started another video call. Tap Join Video to join me now.'})}).catch(function(){}); } }catch(e){} try{ if(role==='Doctor'){ var pid3=chatPeerId||selectedPatientId||''; if(pid3) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id, sender_name:user.name||user.id, sender_role:role, receiver_id:pid3, body:'VIDEO CALL - Doctor is calling you again. Tap Join Video to answer.'})}).catch(function(){}); } }catch(e){}
     try{ var rm2=document.getElementById('remoteMsg'); if(rm2) rm2.textContent='Calling again - invite re-sent. The other person must tap Start Video / Join.'; }catch(e){}
     return;
   }
@@ -596,7 +600,10 @@ function startVideoCall(){ window._videoInviteSent=false;
     peerObj=new Peer(myPeerId(), {host:'0.peerjs.com', secure:true, port:443, path:'/'});
     peerObj.on('open', function(){
       if(role==='Patient' && !window._videoInviteSent){ window._videoInviteSent=true; try{ fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id, sender_name:user.name||user.id, sender_role:role, receiver_id:selectedDoctor?selectedDoctor.doctor_id:'', body:(document.getElementById('audioOnlyChk')&&document.getElementById('audioOnlyChk').checked ? 'AUDIO CALL - I started an audio-only call. Tap Join Audio to join me now.' : 'VIDEO CALL - I started a video call. Tap Join Video to join me now.')})}).catch(function(){}); }catch(e){} }
-      if(role==='Patient'){
+      if(otherPeerId() && otherPeerId()!=='naijacare-'){
+        if(role==='Doctor'){
+          try{ var pid2=chatPeerId||selectedPatientId||''; if(pid2) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:pid2,body:'VIDEO CALL - Doctor is calling you. Tap Join Video to answer.'})}).catch(function(){}); }catch(e){}
+        }
         window._callTries=0; window._callTimer=setInterval(function(){
           if(window._callConnected) { clearInterval(window._callTimer); return; }
           window._callTries++;
@@ -606,7 +613,7 @@ function startVideoCall(){ window._videoInviteSent=false;
         }, 3000);
         try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
       } else {
-        var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='You are online - waiting for the patient to call...';
+        var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent=(role==='Doctor'?'Doctor: open Chat with the patient first (Chat with patient), then tap Video - so the app knows who to call.':'You are online - waiting for the other person...');
       }
     });
     peerObj.on('call', function(call){ try{ stream.getAudioTracks().forEach(function(tr){ tr.enabled=true; }); }catch(e){} peerCall=call; call.answer(stream); attachCall(call); });
@@ -729,10 +736,44 @@ function renderReferrals(){
     return '<div class="border p-2 mb-2"><b>'+patName+' ('+r.patient_id+')</b> referred to <b>'+toName+'</b><br>Reason: '+r.reason+'<br><small>By '+fromName+' - '+fmtTime(r.created_at||r.at)+'</small></div>';
   }).join('');
 }
+
+async function saveNote(){
+  var txt=document.getElementById('noteText'); var sel=document.getElementById('notePatient');
+  var body=txt?txt.value.trim():''; var pid=sel?sel.value:'';
+  var msg=document.getElementById('noteMsg');
+  if(!pid){ if(msg) msg.innerHTML='<div class="alert alert-danger">Select a patient first.</div>'; return; }
+  if(!body){ if(msg) msg.innerHTML='<div class="alert alert-danger">Write the note first.</div>'; return; }
+  try{
+    var res=await fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:pid,body:'📝 NOTE: '+body})});
+    var j=await res.json().catch(function(){return {};});
+    if(!res.ok) throw new Error('HTTP '+res.status+' '+JSON.stringify(j).slice(0,200));
+    if(msg) msg.innerHTML='<div class="alert alert-success">Note saved - patient can see it in their Notes.</div>';
+    if(txt) txt.value=''; loadNotes();
+  }catch(e){ if(msg) msg.innerHTML='<div class="alert alert-danger">Note failed: '+e.message+'</div>'; }
+}
+async function loadNotes(){
+  var list=document.getElementById('notesList'); if(!list) return;
+  try{
+    var r=await fetch('/api/messages?user_id='+encodeURIComponent(user.id)); var d=await r.json(); var all=Array.isArray(d)?d:[];
+    var notes=all.filter(function(m){ return String(m.body||'').indexOf('📝 NOTE:')===0; });
+    if(role==='Patient') notes=notes.filter(function(m){ return String(m.receiver_id)===String(user.id); });
+    if(!notes.length){ list.innerHTML='<p class="text-muted">No notes yet.</p>'; return; }
+    notes.sort(function(a,b){ return String(b.created_at||'').localeCompare(String(a.created_at||'')); });
+    list.innerHTML=notes.map(function(m){ return '<div class="border p-2 mb-2"><b>'+(m.sender_name||m.sender_id)+'</b> <small>'+fmtTime(m.created_at)+'</small><br>'+String(m.body||'').replace('📝 NOTE: ','')+'<br><small class="text-muted">To: '+(m.receiver_id||'')+'</small></div>'; }).join('');
+  }catch(e){ list.innerHTML='<p class="text-muted">Could not load notes.</p>'; }
+}
 function showSection(name){
   const box=document.getElementById('sectionBox'); box.style.display='block'; setTimeout(function(){ jumpTo('sectionBox'); }, 50);
   if(name==='video'){openVideo();return;}
-  if(name==='notes'){box.innerHTML=`<h5>Notes</h5><textarea class="form-control mb-2" placeholder="Visit note..."></textarea><button class="btn btn-success">Save Note</button>`;return;}
+  if(name==='notes'){
+    if(role==='Doctor'){
+      var patOpts2=(Array.isArray(allPatients)?allPatients:[]).map(function(pp){return '<option value="'+(pp.pat_id||pp.patient_id)+'">'+(pp.full_name||pp.name||pp.pat_id)+' - '+(pp.pat_id||pp.patient_id)+'</option>';}).join('');
+      box.innerHTML='<h5>Notes</h5><p class="text-muted small">Write a note for a patient - the patient will see it in their Notes.</p><label>Select Patient</label><select id="notePatient" class="form-select mb-2">'+patOpts2+'</select><textarea id="noteText" class="form-control mb-2" rows="3" placeholder="Visit note... e.g. Take Paracetamol 2 x 3 daily, rest, come back in 3 days"></textarea><button class="btn btn-success" onclick="saveNote()">Save Note</button><div id="noteMsg" class="mt-2"></div><div id="notesList" class="mt-3"></div>';
+      loadNotes(); return;
+    }
+    box.innerHTML='<h5>Notes from your doctor</h5><p class="text-muted small">Notes your doctor writes for you appear here.</p><div id="notesList">Loading...</div><div id="noteMsg" class="mt-2"></div>';
+    loadNotes(); return;
+  }
   if(name==='referral'){
     if(role==='Patient'){ box.innerHTML='<h5>Referrals</h5><p>Your doctor will refer you if you need a specialist. Referrals from your doctor appear here.</p>'; return; }
     if(role==='Pharmacist'){ box.innerHTML='<h5>Referrals</h5><p>Doctors refer patients to your pharmacy here.</p>'; return; }
