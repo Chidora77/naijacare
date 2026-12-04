@@ -33,7 +33,7 @@ table.rx-table th:nth-child(5),table.rx-table td:nth-child(5){width:22%}
 #doctorsList > div:last-child, #pharmList > div:last-child{ margin-bottom:0 !important; }
 </style></head>
 <body class="bg-light"><div class="container-fluid app-shell py-3">
-<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare </h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
+<div class="d-flex justify-content-between align-items-center mb-3"><h3 class="m-0">🩺 NaijaCare <span class="badge bg-success" id="appVersion">v106</span> </h3><button class="btn btn-outline-secondary btn-sm" onclick="logout()">Log out</button></div>
 
 
 <!-- LOGIN - ONE BLOCK ONLY -->
@@ -183,7 +183,32 @@ function renderLists(){
   // Show helpful empty message per state
   if(!dList.length){ document.getElementById('doctorsList').innerHTML='<p>No doctor in '+sf+'. Try another state.</p>'; }
   if(!pList.length){ document.getElementById('pharmList').innerHTML='<p>No pharmacy in '+sf+'. Try another state.</p>'; }
-  if(pList.length) document.getElementById('pharmList').innerHTML=pList.length? pList.map(p=>`<div class="border p-3 mb-2"><b>${p.pharmacy_name||p.name||'Pharmacy'}</b> - ${p.state||p.home_state||''}<br>${p.pcn_number||p.pcn||''} - ${p.pharmacist_name||''}<br><small>Subscription: ${p.subscription_status||'Not set'}</small></div>`).join(''):'<p>No pharmacies from /api/pharmacies.</p>';
+  if(pList.length) document.getElementById('pharmList').innerHTML=pList.length? pList.map(p=>`<div class="border p-3 mb-2"><b>${p.pharmacy_name||p.name||'Pharmacy'}</b> - ${p.state||p.home_state||''}<br>${p.pcn_number||p.pcn||''} - ${p.pharmacist_name||''}<br><small>Subscription: ${effSubStatus(p)}${getSubExpiry(p) ? ' (expires '+getSubExpiry(p)+')' : ''}</small></div>`).join(''):'<p>No pharmacies from /api/pharmacies.</p>';
+}
+
+
+function getSubExpiry(ph){
+  // Supabase column may be named differently - check every likely name.
+  var keys=['subscription_expiry','subscription_expiry_date','expiry_date','expiry','subscription_end_date','subscription_end','expires_at','end_date','expires','subscription_until'];
+  for(var i=0;i<keys.length;i++){ if(ph && ph[keys[i]]) return String(ph[keys[i]]).slice(0,10); }
+  return '';
+}
+function effSubStatus(ph){
+  // Effective status: if expiry has passed, it IS expired, even if Supabase still says 'active'.
+  // This is what stopped the Lagos row (expiry in the past) showing as active.
+  var s = String(ph.subscription_status||'').trim();
+  var ex = getSubExpiry(ph);
+  var today = new Date().toISOString().slice(0,10);
+  if (ex && ex < today) return 'expired';
+  return s || 'Not set';
+}
+
+function isPharmActive(ph){
+  // Active ONLY if stored status is active AND expiry has not passed.
+  // DayStar expired 2026-12-03 -> this returns false, so it can never be chosen again.
+  if(!ph) return false;
+  var s = String(effSubStatus(ph)||'').toLowerCase().trim();
+  return s === 'active';
 }
 function showSignup(){document.getElementById('signupBox').style.display='block';}
 async function doSignup(){
@@ -220,10 +245,10 @@ function showPayForDoctor(){
 function openPay(){ if(!selectedDoctor && doctors.length) selectedDoctor=doctors[0]; showPayForDoctor(); }
 function getPaystackKey(){ try{ return localStorage.getItem('naijacare_paystack_test_key')||''; }catch(e){ return ''; } }
 function savePaystackKey(){ var v=document.getElementById('paystackKey').value.trim(); try{ localStorage.setItem('naijacare_paystack_test_key', v); }catch(e){} document.getElementById('payMsg').innerHTML='<div class="alert alert-success">Test key saved on this phone.</div>'; }
-function payWithPaystack(amountNaira, label, onSuccess){
+function payWithPaystack(amountNaira, label, onSuccess, msgId){
   var key=getPaystackKey();
   var email=(user&&user.phone? user.phone+'@naijacare.test' : 'test@naijacare.test');
-  var msg=document.getElementById('payMsg');
+  var msg=document.getElementById(msgId||'payMsg');
   if(msg) msg.innerHTML='';
   var input=document.getElementById('paystackKey'); if(input && !input.value) input.value=key;
   if(key && key.indexOf('pk_test_')===0 && window.PaystackPop){
@@ -382,29 +407,23 @@ function applyRolePills(){
   else { // PATIENT: no Referral, no Rx - doctor/pharmacist sends prescriptions to the patient, patient only views them + collects / chats pharmacist
     if(pay){pay.style.display=''; pay.textContent='Pay'; pay.setAttribute('onclick',"openPay()");} if(video) video.style.display=''; if(referral) referral.style.display='none'; if(rx) rx.style.display='none'; }
 }
-var selectedSubPlan='monthly';
-function renderSubPlans(){
-  var plans=[{v:'monthly',label:'Monthly',price:'NGN 10,000'},{v:'quarterly',label:'Quarterly',price:'NGN 25,000'},{v:'yearly',label:'Yearly',price:'NGN 90,000'}];
-  return plans.map(function(pl){ return '<div class="sub-plan mb-2 '+(selectedSubPlan===pl.v?'selected':'')+'" onclick="selectSubPlan(\''+pl.v+'\')"><b>'+pl.label+'</b> - '+pl.price+' '+(selectedSubPlan===pl.v?'✓ Selected':'')+'</div>'; }).join('');
-}
-function selectSubPlan(v){ selectedSubPlan=v; var box=document.getElementById('subPlans'); if(box) box.innerHTML=renderSubPlans(); var sel=document.getElementById('subPlan'); if(sel) sel.value=v; }
+var selectedSubPlan='quarterly';
+function selectSubPlan(v){ selectedSubPlan=v; }
 function showSubscription(){ document.querySelectorAll('.pill').forEach(function(b){b.classList.remove('btn-primary'); b.classList.add('btn-outline-primary');}); var pp=document.getElementById('pill-pay'); if(pp){pp.classList.remove('btn-outline-primary'); pp.classList.add('btn-primary');} 
   var box=document.getElementById('sectionBox'); box.style.display='block';
-  box.innerHTML='<h5>Pharmacy Subscription</h5><p>Only subscribed pharmacies receive referrals.</p><div id="subPlans">'+renderSubPlans()+'</div><label>Plan</label><select id="subPlan" class="form-select mb-2" onchange="selectSubPlan(this.value)"><option value="monthly">Monthly - NGN 10000</option><option value="quarterly">Quarterly - NGN 25000</option><option value="yearly">Yearly - NGN 90000</option></select><button class="btn btn-success" onclick="paySubscription()">Pay Subscription</button><div id="subMsg" class="mt-2"></div>';
+  box.innerHTML='<h5>Pharmacy Subscription <small style="color:#888">• v104 dropdown-only</small></h5><p>Only subscribed pharmacies receive referrals.</p><label>Plan</label><select id="subPlan" class="form-select mb-2" onchange="selectSubPlan(this.value)"><option value="monthly">Monthly - NGN 10,000</option><option value="quarterly">Quarterly - NGN 25,000</option><option value="yearly">Yearly - NGN 90,000</option></select><button class="btn btn-success" onclick="paySubscription()">Pay Subscription • v104</button><div id="subMsg" class="mt-2"></div>';
   var sel=document.getElementById('subPlan'); if(sel) sel.value=selectedSubPlan;
   // 4. JUMP, not scroll: hide the other home cards momentarily is wrong - instead jump straight to the box
   setTimeout(function(){ jumpTo('sectionBox'); }, 50);
 }
 async function paySubscription(){
-  var plan=selectedSubPlan || (document.getElementById('subPlan')&&document.getElementById('subPlan').value) || 'monthly';
+  var plan=(document.getElementById('subPlan')&&document.getElementById('subPlan').value) || selectedSubPlan || 'quarterly';
+  selectedSubPlan=plan;
   var prices={monthly:10000, quarterly:25000, yearly:90000}; var amount=prices[plan]||10000;
-  // Reuse the same Test Pay box logic: if a Paystack test key exists, Paystack popup opens; if not, test simulation
-  var box=document.getElementById('sectionBox');
+  // Writes its ONE test-simulation box + ONE Continue button straight into #subMsg - nothing is copied, so it can never appear twice.
   payWithPaystack(amount, 'Pharmacy subscription - '+plan, async function(){
     try{ var res=await fetch('/api/subscribe',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({pharmacy_id:user.id, plan:plan})}); if(!res.ok) throw new Error('HTTP '+res.status); document.getElementById('subMsg').innerHTML='<div class="alert alert-success">TEST subscription paid: '+plan+' (NGN '+amount+') - no real money taken. You will now receive referrals.</div>'; }catch(e){ document.getElementById('subMsg').innerHTML='<div class="alert alert-danger">Subscription failed: '+e.message+'</div>'; }
-  });
-  // payWithPaystack writes to #payMsg, not #subMsg - mirror its test-simulation button into the subscription box so the pharmacist sees it
-  var pm=document.getElementById('payMsg'); if(pm && box){ /* payMsg is in payBox, subscription uses sectionBox - copy message after a tick */ setTimeout(function(){ var sm=document.getElementById('subMsg'); if(sm && pm.innerHTML) sm.innerHTML=pm.innerHTML + '<br><button class="btn btn-success btn-sm mt-1" onclick="window._testPaySuccess && window._testPaySuccess()">Continue - Simulate Test Payment Success</button>'; }, 100); }
+  }, 'subMsg');
 }
 async function loadPatients(){ try{ var r=await fetch('/api/patients'); var d=await r.json(); allPatients=Array.isArray(d)?d:[]; }catch(e){ allPatients=[]; } renderMyPatients(); }
 // DYNAMIC: patient sees only their own, doctor only theirs, pharmacist only theirs - fetched from Supabase, never hardcoded
@@ -415,6 +434,9 @@ async function loadPrescriptions(){
     else if(role==='Doctor') url+='?doctor_id='+encodeURIComponent(user.id);
     else if(role==='Pharmacist') url+='?pharmacy_id='+encodeURIComponent(user.id);
     var r=await fetch(url); var d=await r.json(); allPrescriptions=Array.isArray(d)?d:(d&&d.length!==undefined?d:[]);
+    // CLIENT-SIDE PRIVACY FILTER: even if the deployed /api/prescriptions on Vercel is old and returns EVERYONE's rows,
+    // a patient must only ever see their OWN. This is what stopped Chloroquine (another patient's / delivered) banner-ing for Mr Ike.
+    if(role==='Patient') allPrescriptions=allPrescriptions.filter(function(pr){ return String(pr.patient_id||'')===String(user.id); });
   }catch(e){ allPrescriptions=[]; }
   renderPrescriptions(); renderMyPatients();
 }
@@ -470,11 +492,12 @@ function renderPrescriptions(){
         seen=seed;
       }
       // Banner = only prescriptions he has NOT seen AND has NOT been delivered yet
-      var fresh=(allPrescriptions||[]).filter(function(pr){ return seen.indexOf(pr.prescription_id||pr.id)===-1 && !isRxDone(pr); });
+      var fresh=(allPrescriptions||[]).filter(function(pr){ return String(pr.patient_id||'')===String(user.id) && seen.indexOf(pr.prescription_id||pr.id)===-1 && !isRxDone(pr); });
       if(fresh.length) showRxBanner(fresh.slice(0,3));
     }
   }catch(e){}
   markRxSeen();
+  if(role==='Patient') allPrescriptions=allPrescriptions.filter(function(pr){ return String(pr.patient_id||'')===String(user.id); });
   var el=document.getElementById('prescriptionsList'); if(!el) return;
   var grouped={};
   (allPrescriptions||[]).forEach(function(pr){
@@ -675,7 +698,7 @@ async function sendReferral(){
   var selPat=(allPatients||[]).find(function(x){return String(x.pat_id||x.patient_id)===String(pat);});
   var selDoc=(doctors||[]).find(function(x){return String(x.doctor_id)===String(to);});
   var selPharm=(pharm||[]).find(function(x){return String(x.pharmacy_id)===String(to);});
-  var toName=selDoc?(selDoc.full_name||selDoc.name):(selPharm?(selPharm.pharmacy_name||selPharm.name):to);
+  var toName=selDoc?(selDoc.full_name||selDoc.name):(selPharm?(selPharm.pharmacy_name||selPharm.name):to); if(selPharm && !isPharmActive(selPharm)){ document.getElementById('refMsg').innerHTML='<div class="alert alert-danger">'+(selPharm.pharmacy_name||'That pharmacy')+' subscription is expired - it cannot receive referrals. Choose an active pharmacy or a doctor.</div>'; return; }
   var payload={referral_id:'REF-'+Date.now()+'-'+Math.floor(Math.random()*1000), patient_id:pat, patient_name:selPat?(selPat.full_name||selPat.name||pat):pat, from_doctor_id:user.id, from_doctor_name:user.name||user.id, to_doctor_id:selDoc?to:null, to_pharmacy_id:selPharm?to:null, to_name:toName, reason:reason, status:'Sent'};
   try{
     var res=await fetch('/api/referrals',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
@@ -713,7 +736,7 @@ function showSection(name){
     // Doctor only: Referral = send patient to another specialist / pharmacy / lab. Rx = medication. Different things.
     const patOpts=(Array.isArray(allPatients)?allPatients:[]).map(p=>`<option value="${p.pat_id||p.patient_id}">${p.full_name||p.name||p.pat_id} - ${p.pat_id||p.patient_id}</option>`).join('');
     const docOpts=(Array.isArray(doctors)?doctors:[]).map(d=>`<option value="${d.doctor_id}">${d.full_name||d.name||'Doctor'} - ${d.specialty||''} - ${d.state||''}</option>`).join('');
-    const pharmOpts=(Array.isArray(pharm)?pharm:[]).map(x=>`<option value="${x.pharmacy_id}">${x.pharmacy_name||x.name||'Pharmacy'} - ${x.state||''}</option>`).join('');
+    const pharmOpts=(Array.isArray(pharm)?pharm:[]).filter(function(x){return isPharmActive(x);}).map(x=>`<option value="${x.pharmacy_id}">${x.pharmacy_name||x.name||'Pharmacy'} - ${x.state||''}</option>`).join('');
     box.innerHTML=`<h5>Referral (not a prescription)</h5><p>Refer this patient to another specialist, pharmacy, or lab.</p><label>Select Patient</label><select id="refPatient" class="form-select mb-2">${patOpts}</select><label>Refer to</label><select id="refTo" class="form-select mb-2"><optgroup label="Doctors">${docOpts}</optgroup><optgroup label="Pharmacies">${pharmOpts}</optgroup></select><input id="refReason" class="form-control mb-2" placeholder="Reason e.g. Needs eye specialist"><button class="btn btn-success" onclick="sendReferral()">Send Referral</button><div id="refMsg" class="mt-2"></div><div id="referralList" class="mt-3"></div>`;
     renderReferrals(); return;
   }
@@ -721,7 +744,7 @@ function showSection(name){
     if(role==='Patient'){ box.innerHTML='<h5>Prescriptions</h5><p>Your doctor or pharmacist sends prescriptions to you. See your Prescriptions list below - tap a pharmacy to chat, or collect it yourself if it says Patient collecting.</p>'; setTimeout(function(){ jumpTo('prescriptionsBox'); }, 50); return; }
     if(role==='Pharmacist'){ box.style.display='none'; setTimeout(function(){ jumpTo('prescriptionsBox'); }, 50); renderPrescriptions(); return; }
     const patOpts=(Array.isArray(allPatients)?allPatients:[]).map(p=>`<option value="${p.pat_id||p.patient_id}">${p.full_name||p.name||p.pat_id} - ${p.pat_id||p.patient_id}</option>`).join('');
-    const pharmOpts=(Array.isArray(pharm)?pharm:[]).map(p=>`<option value="${p.pharmacy_id}">${p.pharmacy_name||p.name||'Unnamed Pharmacy'} - ${p.state||''}</option>`).join('');
+    const _activePharm=(Array.isArray(pharm)?pharm:[]).filter(function(p){return isPharmActive(p);}); const pharmOpts=_activePharm.length?_activePharm.map(p=>`<option value="${p.pharmacy_id}">${p.pharmacy_name||p.name||'Unnamed Pharmacy'} - ${p.state||''}</option>`).join(''):'<option value="">No active pharmacy - choose Patient takes it themselves</option>';
     box.innerHTML=`<h5>Send Prescription (Rx)</h5><label>Select Patient</label><select id="rxPatient" class="form-select mb-2">${patOpts}</select><label>How will patient get medication?</label><div class="mb-2"><label><input type="radio" name="rxMode" value="pharmacy" checked> Doctor sends to nearest pharmacy</label><br><label><input type="radio" name="rxMode" value="self"> Patient takes prescription to buy it themselves</label></div><div id="rxPharmWrap"><label>Select Pharmacy</label><select id="rxPharm" class="form-select mb-2">${pharmOpts}</select></div><input id="rxMed" class="form-control mb-2" placeholder="Medication e.g. Paracetamol"><input id="rxDose" class="form-control mb-2" placeholder="Dosage e.g. 1 x 3 daily"><button id="rxBtn" class="btn btn-success" onclick="sendRx()">Send Prescription</button><div id="rxMsg" class="mt-2"></div>`;
     var radios=document.getElementsByName('rxMode'); radios.forEach(function(r){ r.onchange=function(){ var w=document.getElementById('rxPharmWrap'); if(w) w.style.display=(document.querySelector('input[name="rxMode"]:checked').value==='self')?'none':'block'; }; });
     return;}
@@ -735,7 +758,7 @@ async function sendRx(){
   const doctorId=(role==='Doctor')?user.id:(selectedDoctor?selectedDoctor.doctor_id:'');
   if(!patientId){document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Select a patient first.</div>';return;}
   if(!med){document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Enter medication.</div>';return;}
-  if(mode==='pharmacy' && !pharmId){document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Select a pharmacy, or choose Patient takes it themselves.</div>';return;}
+  if(mode==='pharmacy' && !pharmId){document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">Select a pharmacy, or choose Patient takes it themselves.</div>';return;} if(mode==='pharmacy' && pharmId){ var _selPh=(pharm||[]).find(function(x){return String(x.pharmacy_id)===String(pharmId);}); if(_selPh && !isPharmActive(_selPh)){ document.getElementById('rxMsg').innerHTML='<div class="alert alert-danger">'+(_selPh.pharmacy_name||'That pharmacy')+' subscription is expired - it cannot receive prescriptions. Choose another active pharmacy, or choose Patient takes it themselves.</div>'; return; } }
   // Client duplicate guard - do not stack same prescription
   var dup=(allPrescriptions||[]).find(function(x){ return String(x.patient_id)===String(patientId) && String(x.medication||'').toLowerCase()===med.toLowerCase() && String(x.dosage||'').toLowerCase()===dose.toLowerCase() && (x.status==='Sent'||x.status==='Ready for pickup'); });
   if(dup){document.getElementById('rxMsg').innerHTML='<div class="alert alert-warning">Already sent - this prescription is already in the list with status: '+dup.status+'. Not sent again.</div>';renderPrescriptions();return;}
