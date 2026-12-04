@@ -386,7 +386,7 @@ var selectedSubPlan='quarterly';
 function selectSubPlan(v){ selectedSubPlan=v; }
 function showSubscription(){ document.querySelectorAll('.pill').forEach(function(b){b.classList.remove('btn-primary'); b.classList.add('btn-outline-primary');}); var pp=document.getElementById('pill-pay'); if(pp){pp.classList.remove('btn-outline-primary'); pp.classList.add('btn-primary');} 
   var box=document.getElementById('sectionBox'); box.style.display='block';
-  box.innerHTML='<h5>Pharmacy Subscription</h5><p>Only subscribed pharmacies receive referrals.</p><label>Plan</label><select id="subPlan" class="form-select mb-2" onchange="selectSubPlan(this.value)"><option value="monthly">Monthly - NGN 10,000</option><option value="quarterly">Quarterly - NGN 25,000</option><option value="yearly">Yearly - NGN 90,000</option></select><button class="btn btn-success" onclick="paySubscription()">Pay Subscription</button><div id="subMsg" class="mt-2"></div>';
+  box.innerHTML='<h5>Pharmacy Subscription <small style="color:#888">• v104 dropdown-only</small></h5><p>Only subscribed pharmacies receive referrals.</p><label>Plan</label><select id="subPlan" class="form-select mb-2" onchange="selectSubPlan(this.value)"><option value="monthly">Monthly - NGN 10,000</option><option value="quarterly">Quarterly - NGN 25,000</option><option value="yearly">Yearly - NGN 90,000</option></select><button class="btn btn-success" onclick="paySubscription()">Pay Subscription • v104</button><div id="subMsg" class="mt-2"></div>';
   var sel=document.getElementById('subPlan'); if(sel) sel.value=selectedSubPlan;
   // 4. JUMP, not scroll: hide the other home cards momentarily is wrong - instead jump straight to the box
   setTimeout(function(){ jumpTo('sectionBox'); }, 50);
