@@ -98,8 +98,8 @@ table.rx-table th:nth-child(5),table.rx-table td:nth-child(5){width:22%}
   <h2 id="callOverlayTitle" style="margin:12px 0 6px;">Incoming video call</h2>
   <p id="callOverlayFrom" style="font-size:18px;opacity:0.9;">Someone is calling you</p>
   <p style="opacity:0.7;">Nothing connects until you tap Accept.</p>
-  <button class="btn btn-success btn-lg" style="font-size:22px;padding:14px 28px;margin:12px 6px;" onclick="acceptCallViaMessage(); acceptIncomingCall(); hideCallOverlay();">✅ Accept Call</button>
-  <button class="btn btn-danger btn-lg" style="font-size:22px;padding:14px 28px;margin:12px 6px;" onclick="declineCallViaMessage(); declineIncomingCall(); hideCallOverlay();">❌ Decline</button>
+  <button class="btn btn-success btn-lg" style="font-size:22px;padding:14px 28px;margin:12px 6px;" onclick="acceptCallFromBanner(otherUserId());">✅ Accept Call</button>
+  <button class="btn btn-danger btn-lg" style="font-size:22px;padding:14px 28px;margin:12px 6px;" onclick="declineCallFromBanner(otherUserId());">❌ Decline</button>
   <br><button class="btn btn-outline-light mt-2" onclick="hideCallOverlay()">Hide this screen (call keeps ringing)</button>
 </div>
 <!-- VIDEO -->
@@ -314,9 +314,9 @@ async function loadInbox(){
           window._callAllowed=false; var _vm=document.getElementById('videoMsg'); if(_vm) _vm.innerHTML='<div class="alert alert-secondary">They DECLINED your call. Tap Ring Again to try again, or End Call.</div>';
           var _rm=document.getElementById('remoteMsg'); if(_rm) _rm.textContent='Call declined by the other person.';
         }
-        if(b.indexOf('VIDEO ENDED')===0 && String(m.sender_id)===String(otherUserId())){ stopRing(); try{ if(!window._endedSent){ window._endedSent=true; } }catch(e){} try{ var _vm2=document.getElementById('videoMsg'); if(_vm2) _vm2.innerHTML='<div class="alert alert-secondary">The other person ended the call.</div>'; }catch(e){} try{ if(window._callConnected || (document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none')){ window._endedSent=true; endVideoCallLocal(); } }catch(e){} }
+        if(b.indexOf('VIDEO ENDED')===0 && (String(m.sender_id)===String(otherUserId()) || !otherUserId()) && !isOldCallMsg(m)){ markCallHandled(); stopRing(); try{ if(!window._endedSent){ window._endedSent=true; } }catch(e){} try{ var _vm2=document.getElementById('videoMsg'); if(_vm2) _vm2.innerHTML='<div class="alert alert-secondary">The other person ended the call.</div>'; }catch(e){} try{ if(window._callConnected || (document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none')){ window._endedSent=true; endVideoCallLocal(); } }catch(e){} }
         // If we are sitting in Video and a fresh VIDEO CALL invite arrived, show Accept UI (not auto-answer)
-        if((b.indexOf('VIDEO CALL')===0 || b.indexOf('AUDIO CALL')===0) && String(m.sender_id)===String(otherUserId()) && String(m.receiver_id)===String(user.id)){
+        if(!isOldCallMsg(m) && (b.indexOf('VIDEO CALL')===0 || b.indexOf('AUDIO CALL')===0) && String(m.sender_id)===String(otherUserId()) && String(m.receiver_id)===String(user.id)){
           try{ var _age=(Date.now()-new Date(m.created_at).getTime())/60000; if(_age<10 && document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none' && !window._callConnected && !window._iAccepted) showAcceptUI(m.sender_name); }catch(e){}
         }
       });
@@ -325,6 +325,7 @@ async function loadInbox(){
     var _disAt=0; try{ _disAt=parseInt(localStorage.getItem('naijacare_dismissed_'+user.id)||'0',10)||window._dismissedAt||0; }catch(e){}
     var unread=d.filter(function(m){
       if(String(m.body||'').indexOf('VIDEO PEER:')===0) return false;
+      if(isOldCallMsg(m) && /^(VIDEO CALL|AUDIO CALL|VIDEO ACCEPTED|VIDEO DECLINED|VIDEO ENDED)/.test(String(m.body||''))) return false;
       if(String(m.body||'').indexOf('VIDEO ACCEPTED')===0) return false;
       if(String(m.body||'').indexOf('VIDEO DECLINED')===0) return false;
       if(String(m.body||'').indexOf('VIDEO ENDED')===0) return false;
@@ -346,7 +347,7 @@ async function loadInbox(){
     // Group by sender so Dr Akin sees "2 from Emeka, 1 from Test" not 3 separate banners
     var bySender={};
     unread.forEach(function(m){ var k=m.sender_id; if(!bySender[k]) bySender[k]={name:m.sender_name||k, id:k, msgs:[]}; bySender[k].msgs.push(m); });
-    box.style.display='block'; try{ var _hasCall=unread.some(function(m){ var _b=String(m.body||''); return _b.indexOf('VIDEO CALL')===0 || _b.indexOf('AUDIO CALL')===0; }); if(_hasCall) startRing(); else stopRing(); }catch(e){} box.innerHTML=Object.keys(bySender).map(function(k){
+    box.style.display='block'; try{ var _hasCall=unread.some(function(m){ var _b=String(m.body||''); return (_b.indexOf('VIDEO CALL')===0 || _b.indexOf('AUDIO CALL')===0) && !isOldCallMsg(m); }); if(_hasCall) startRing(); else stopRing(); }catch(e){} box.innerHTML=Object.keys(bySender).map(function(k){
       var g=bySender[k];
       var isVideo=g.msgs.some(function(m){ return String(m.body||'').indexOf('VIDEO CALL')===0; });
       var isAudio=g.msgs.some(function(m){ return String(m.body||'').indexOf('AUDIO CALL')===0; });
@@ -360,8 +361,15 @@ function dismissInbox(){
   try{ fetch('/api/messages?user_id='+encodeURIComponent(user.id)).then(function(r){return r.json();}).then(function(d){ if(Array.isArray(d)){ markMsgsSeen(d.filter(function(m){ return String(m.receiver_id)===String(user.id); })); } var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }).catch(function(){ var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }); }catch(e){ var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }
 }
 
+
+// ONE-CALL-ONCE: once you Accept/Decline/End a call, its old VIDEO CALL message must never ring again.
+// Every poll re-reads the same old message from the server, so we remember the time we handled it and ignore
+// anything older than that. Only a NEW message (created after we handled the last one) can ring again.
+var _callHandledAt=0;
+function isOldCallMsg(m){ try{ var _t=new Date(m.created_at).getTime(); if(!_t) return false; return _t<=_callHandledAt; }catch(e){ return false; } }
+function markCallHandled(){ _callHandledAt=Date.now(); try{ stopRing(); }catch(e){} try{ hideCallOverlay(); }catch(e){} try{ var _b=document.getElementById('inboxNotify'); if(_b){ _b.style.display='none'; _b.innerHTML=''; } }catch(e){} }
 function acceptCallFromBanner(senderId){
-  stopRing(); unlockAudio();
+  markCallHandled(); unlockAudio();
   try{ window._bannerLocked=true; var _box=document.getElementById('inboxNotify'); if(_box){ _box.innerHTML='<div class="alert alert-success" style="padding:16px;font-size:18px;">✅ Accepting... opening Video now.</div>'; } }catch(e){}
   window._iAccepted=true; window._callAllowed=true;
   try{ var _r=senderId; if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){}); }catch(e){}
@@ -369,7 +377,7 @@ function acceptCallFromBanner(senderId){
   try{ joinVideoFromInbox(senderId); }catch(e){ alert('Accept failed: '+e.message); }
 }
 function declineCallFromBanner(senderId){
-  stopRing();
+  markCallHandled();
   try{ window._bannerLocked=true; var _box=document.getElementById('inboxNotify'); if(_box){ _box.innerHTML='<div class="alert alert-secondary" style="padding:16px;font-size:18px;">❌ Declined.</div>'; } }catch(e){}
   try{ var _r=senderId||otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO DECLINED - I declined your call.'})}).catch(function(){}); }catch(e){}
   setTimeout(function(){ try{ window._bannerLocked=false; try{ dismissInbox(); }catch(e){} }catch(e){} }, 800);
@@ -668,7 +676,7 @@ function showAcceptUI(senderName){ startRing();
   var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Incoming call - tap Accept to answer.';
   showCallOverlay(senderName);
 }
-function acceptCallViaMessage(){ stopRing();
+function acceptCallViaMessage(){ markCallHandled();
   try{
     var recv=otherUserId(); if(!recv){ alert('No caller to accept.'); return; }
     hideCallOverlay();
@@ -680,7 +688,7 @@ function acceptCallViaMessage(){ stopRing();
     fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){});
   }catch(e){ alert('Accept failed: '+e.message); }
 }
-function declineCallViaMessage(){ stopRing();
+function declineCallViaMessage(){ markCallHandled();
   try{
     var recv=otherUserId(); if(recv) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO DECLINED - I declined your call.'})}).catch(function(){});
   }catch(e){}
@@ -800,7 +808,7 @@ function exitCamTest(){
   var area=document.getElementById('videoArea'); if(area && window._prevVideoArea) area.innerHTML=window._prevVideoArea;
   document.getElementById('videoMsg').innerHTML='<div class="alert alert-info">Back to Video Call. Tap Start Video Call (or Start Audio Only) to call the other person.</div>';
 }
-function endVideoCall(){ hideCallOverlay(); stopRing(); window._callConnected=false; try{ if(!window._endedSent){ window._endedSent=true; var _r=otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ENDED - The other person ended the call.'})}).catch(function(){}); } }catch(e){} try{ clearInterval(window._callTimer); }catch(e){}
+function endVideoCall(){ markCallHandled(); hideCallOverlay(); stopRing(); window._callConnected=false; try{ if(!window._endedSent){ window._endedSent=true; var _r=otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ENDED - The other person ended the call.'})}).catch(function(){}); } }catch(e){} try{ clearInterval(window._callTimer); }catch(e){}
   try{
     var other=otherPeerId().replace('naijacare-','').toUpperCase();
     // Tell the other side the call ended, so their banner dies too
