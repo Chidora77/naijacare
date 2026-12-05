@@ -95,8 +95,8 @@ table.rx-table th:nth-child(5),table.rx-table td:nth-child(5){width:22%}
 <!-- VIDEO -->
 <div id="videoBox" class="card p-3" style="display:none"><button class="btn btn-outline-secondary btn-sm mb-2" onclick="backHome()">← Back</button>
 <h5 id="videoTitle">Video Consultation</h5><div id="videoArea" class="border p-3 mb-2 text-center" style="min-height:200px;background:#111;color:#fff;border-radius:8px">Camera will appear here when the call starts.</div>
-<label><input type="checkbox" id="audioOnlyChk"> Audio only</label><br>
-<button class="btn btn-success mt-2" onclick="startVideoWithMode(false)">📹 Start Video Call (video + sound)</button> <button class="btn btn-primary mt-2" onclick="startVideoWithMode(true)">🎤 Start Audio Only Call (sound only, no camera)</button> <button class="btn btn-outline-primary mt-2" onclick="testCameraOnly()">Test my camera only</button> <button class="btn btn-outline-danger mt-2" onclick="endVideoCall()">End Call</button><div id="videoMsg" class="mt-2"></div></div>
+<label><input type="checkbox" id="audioOnlyChk" onchange="startVideoWithMode(this.checked)"> Audio only - tick this to turn camera OFF mid-call</label><br>
+<button class="btn btn-success mt-2" onclick="startVideoWithMode(false)">📹 Start Video Call (video + sound)</button> <button class="btn btn-primary mt-2" onclick="startVideoWithMode(true)">🎤 Start Audio Only Call (sound only, no camera)</button> <button class="btn btn-outline-primary mt-2" onclick="testCameraOnly()">Test my camera only</button> <button class="btn btn-outline-danger mt-2" onclick="endVideoCall()">End Call</button> <button class="btn btn-warning mt-2" onclick="ringAgain()">🔔 Ring Again - doctor sees no banner</button><div id="videoMsg" class="mt-2"></div></div>
 
 <!-- PAY -->
 <div id="payBox" class="card p-3 mt-3" style="display:none"><h5>Consultation Payment</h5><span class="badge bg-warning text-dark">TEST MODE - no real money</span><p id="payText"></p><div class="small text-muted">Paystack Test card: 4084 0840 8408 4081 | Expiry: any future date | CVV: 408 | PIN: 0000 | OTP: 123456<br>Paste your Paystack <b>Test</b> Public Key (pk_test_...) once, it is saved on this phone. If you leave it blank, the app uses Test Simulation - still no real money.</div><input id="paystackKey" class="form-control mt-2" placeholder="Paystack Test Public Key - pk_test_... (optional)"><button class="btn btn-sm btn-outline-primary mt-1" onclick="savePaystackKey()">Save Test Key</button><div id="payMsg" class="mt-2"></div>
@@ -297,7 +297,7 @@ async function loadInbox(){
       // VIDEO CALL invites expire after 10 minutes - an old invite must NEVER banner on next login
       if(String(m.body||'').indexOf('VIDEO CALL')===0 || String(m.body||'').indexOf('AUDIO CALL')===0){
         try{ var ageMin=(Date.now()-new Date(m.created_at).getTime())/60000; if(ageMin>10) return false; }catch(e){}
-        var ended=d.some(function(x){ return String(x.body||'').indexOf('VIDEO CALL ENDED')===0 || String(x.body||'').indexOf('AUDIO CALL ENDED')===0 && String(x.created_at||'')>=String(m.created_at||''); });
+        var ended=d.some(function(x){ return (String(x.body||'').indexOf('VIDEO CALL ENDED')===0 || String(x.body||'').indexOf('AUDIO CALL ENDED')===0) && String(x.created_at||'')>=String(m.created_at||''); });
         if(ended) return false;
       }
       var myReplyAfter=d.some(function(x){ return String(x.sender_id)===String(user.id) && String(x.receiver_id)===String(m.sender_id) && String(x.created_at||'')>=String(m.created_at||''); });
@@ -578,6 +578,14 @@ function otherPeerId(){
   var pid=chatPeerId||selectedPatientId||''; return ('naijacare-'+String(pid)).replace(/[^A-Za-z0-9-]/g,'-').toLowerCase();
 }
 function stopLocalStream(){ try{ if(localStream){ localStream.getTracks().forEach(function(tr){tr.stop();}); localStream=null; } }catch(e){} }
+
+function ringAgain(){
+  try{
+    var recv = role==='Patient' ? (selectedDoctor?selectedDoctor.doctor_id:'') : (chatPeerId||selectedPatientId||'');
+    if(!recv){ alert('No one to ring - open Chat with them first.'); return; }
+    fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO CALL - I am calling you NOW. Tap Join Video on the red banner on your Home screen.'})}).then(function(){ document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Fresh invite sent - doctor should now see a red VIDEO CALL banner on Home. Ask them to tap Join Video.</div>'; }).catch(function(e){ alert('Ring failed: '+e.message); });
+  }catch(e){ alert('Ring failed: '+e.message); }
+}
 function startVideoCall(){ window._videoInviteSent=false;
   if(peerObj && localStream && !peerObj.destroyed){
     // 2nd call: peer already exists, so 'open' will NOT fire again - so we MUST resend the invite here, or the other person never gets the 2nd call.
@@ -611,7 +619,7 @@ function startVideoCall(){ window._videoInviteSent=false;
           window._callTries++;
           var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Calling the other person... try '+window._callTries+' - they must tap Start Video on their phone too.';
           try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
-          if(window._callTries===10){ var vm=document.getElementById('videoMsg'); if(vm) vm.innerHTML='<div class="alert alert-warning">Still not connected - the other person has NOT tapped Start / Join yet. Keep this screen open - it keeps calling. Ask them to tap Join Video from the red banner on their Home screen.</div>'; } if(window._callTries>=60){ clearInterval(window._callTimer); var vm2=document.getElementById('videoMsg'); if(vm2) vm2.innerHTML='<div class="alert alert-warning">Still not connected after 3 minutes - the other person never opened Video. Tap Retry call to try again.</div>'; }
+          if(window._callTries===10){ var vm=document.getElementById('videoMsg'); if(vm) vm.innerHTML='<div class="alert alert-warning">Still not connected - the other person has NOT tapped Start / Join yet. Keep this screen open - it keeps calling. If the doctor sees NO red banner on Home, tap Ring Again below - it sends a fresh invite.</div>'; } if(window._callTries>=60){ clearInterval(window._callTimer); var vm2=document.getElementById('videoMsg'); if(vm2) vm2.innerHTML='<div class="alert alert-warning">Still not connected after 3 minutes - the other person never opened Video. Tap Retry call to try again.</div>'; }
         }, 3000);
         try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
       } else {
