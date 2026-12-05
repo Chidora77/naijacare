@@ -334,7 +334,7 @@ function joinVideoFromInbox(senderId){
   if(role==='Patient'){ selectedDoctor=doctors.find(function(d){return String(d.doctor_id)===String(senderId);})||selectedDoctor; openVideo(senderId); }
   else { chatPeerId=senderId; selectedPatientId=senderId; openVideo(); }
   // If already in Video with a live peer, just retry - do NOT restart (restarting forced the 2nd click)
-  if(peerObj && localStream && !peerObj.destroyed && document.getElementById('videoBox').style.display!=='none'){ try{ if(role==='Patient'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){} return; }
+  if(peerObj && localStream && !peerObj.destroyed && document.getElementById('videoBox').style.display!=='none'){ try{ if(otherPeerId() && otherPeerId()!=='naijacare-'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){} return; }
   setTimeout(function(){ startVideoCall(); }, 400);
 }
 function joinAudioFromInbox(senderId){
@@ -360,6 +360,8 @@ async function loadMessages(){
     var d=await r.json(); if(!Array.isArray(d)) return;
     markMsgsSeen(d); loadInbox();
     var box=document.getElementById('msgs'); if(!box) return;
+    if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
+    d=d.filter(function(m){ var b=String(m.body||''); return b.indexOf('VIDEO CALL')!==0 && b.indexOf('AUDIO CALL')!==0; });
     if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
     box.innerHTML=d.map(function(m){
       var r=String(m.sender_role||'').toLowerCase();
@@ -553,7 +555,7 @@ async function updateRxStatus(pid, newStatus){
 var pendingVideo=false;
 function openVideo(doctorId){
   if(doctorId) selectedDoctor=doctors.find(function(d){return String(d.doctor_id)===String(doctorId);})||selectedDoctor;
-  if(role!=='Patient'){ document.getElementById('home').style.display='none'; document.getElementById('videoBox').style.display='block'; document.getElementById('videoTitle').textContent='Video Consultation'; return; }
+  if(role!=='Patient'){ document.getElementById('home').style.display='none'; document.getElementById('videoBox').style.display='block'; document.getElementById('videoTitle').textContent='Video Consultation'; if(chatPeerId||selectedPatientId){ document.getElementById('videoMsg').innerHTML='<div class="alert alert-info">Listening for the patient - starting your camera/mic now so their call can reach you. Keep this screen open.</div>'; setTimeout(function(){ startVideoCall(); }, 600); } else { document.getElementById('videoMsg').innerHTML='<div class="alert alert-warning">Open Chat with the patient first, then tap Video - otherwise the app does not know who to listen for.</div>'; } return; }
   if(!selectedDoctor && doctors.length) selectedDoctor=doctors[0];
   if(!selectedDoctor){ alert('Select a doctor first - tap Video on a doctor card'); return; }
   // Video requires pay first (same as Chat), but it must NOT open Chat - it opens the Video screen after pay
@@ -609,7 +611,7 @@ function startVideoCall(){ window._videoInviteSent=false;
           window._callTries++;
           var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Calling the other person... try '+window._callTries+' - they must tap Start Video on their phone too.';
           try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
-          if(window._callTries>=10){ clearInterval(window._callTimer); var vm=document.getElementById('videoMsg'); if(vm) vm.innerHTML='<div class="alert alert-warning">Still not connected after 10 tries - the other person has NOT tapped Start Video yet. Ask them to open Video and tap Start, then tap Retry call.</div>'; }
+          if(window._callTries===10){ var vm=document.getElementById('videoMsg'); if(vm) vm.innerHTML='<div class="alert alert-warning">Still not connected - the other person has NOT tapped Start / Join yet. Keep this screen open - it keeps calling. Ask them to tap Join Video from the red banner on their Home screen.</div>'; } if(window._callTries>=60){ clearInterval(window._callTimer); var vm2=document.getElementById('videoMsg'); if(vm2) vm2.innerHTML='<div class="alert alert-warning">Still not connected after 3 minutes - the other person never opened Video. Tap Retry call to try again.</div>'; }
         }, 3000);
         try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
       } else {
@@ -654,10 +656,31 @@ function unmuteRemote(){
 function testSpeaker(){
   try{ var AC=window.AudioContext||window.webkitAudioContext; if(!AC){ alert('Speaker test not supported on this browser'); return; } var ac=new AC(); if(ac.state==='suspended') ac.resume(); var o=ac.createOscillator(); var g=ac.createGain(); o.connect(g); g.connect(ac.destination); o.frequency.value=880; g.gain.value=0.2; o.start(); setTimeout(function(){ try{o.stop();}catch(e){} }, 600); document.getElementById('videoMsg').innerHTML='<div class="alert alert-info">You should have heard a BEEP. If you heard NOTHING, your phone volume is down / muted / on silent - turn volume up, turn off Silent mode, turn Speaker on, then tap Unmute.</div>'; }catch(e){ alert('Speaker test failed: '+e.message); }
 }
-function startVideoWithMode(audioOnly){ var chk=document.getElementById('audioOnlyChk'); if(chk) chk.checked=!!audioOnly; startVideoCall(); }
+function startVideoWithMode(audioOnly){
+  var chk=document.getElementById('audioOnlyChk'); if(chk) chk.checked=!!audioOnly;
+  if(peerObj && localStream && !peerObj.destroyed && window._callConnected){
+    if(audioOnly){
+      try{ localStream.getVideoTracks().forEach(function(tr){ tr.enabled=false; try{tr.stop();}catch(e){} }); }catch(e){}
+      try{ var lv=document.getElementById('localVid'); if(lv) lv.srcObject=null; }catch(e){}
+      document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Switched to AUDIO ONLY - camera is OFF. Your mic is still on. Tap Start Video Call to turn camera back on.</div>';
+      return;
+    } else {
+      try{ if(peerCall) peerCall.close(); }catch(e){} try{ clearInterval(window._callTimer); }catch(e){}
+      try{ if(peerObj) peerObj.destroy(); }catch(e){} peerObj=null; peerCall=null; stopLocalStream();
+      startVideoCall(); return;
+    }
+  }
+  startVideoCall();
+}
 function testCameraOnly(){
-  var area=document.getElementById('videoArea'); area.innerHTML='<video id="camTestVid" autoplay muted playsinline style="width:100%;background:#000;border-radius:8px"></video><p class="small">If you see yourself here, camera works - the problem was the call, not the camera. If you see the red box again, the browser is still blocking it.</p>';
-  navigator.mediaDevices.getUserMedia({video:true, audio:true}).then(function(s){ localStream=s; var v=document.getElementById('camTestVid'); if(v) v.srcObject=s; document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Camera works. Now tap Start Video / Audio Call to call the other person.</div>'; }).catch(function(e){ document.getElementById('videoMsg').innerHTML='<div class="alert alert-danger">Camera still blocked ('+(e&&e.name||'')+'). Change it in the browser site settings (see above), then tap Test my camera only again.</div>'; });
+  var area=document.getElementById('videoArea'); window._prevVideoArea=area.innerHTML;
+  area.innerHTML='<video id="camTestVid" autoplay muted playsinline style="width:100%;background:#000;border-radius:8px"></video><p class="small">If you see yourself here, camera works - the problem was the call, not the camera.</p><button class="btn btn-sm btn-secondary mt-2" onclick="exitCamTest()">← Back to Video Call</button>';
+  navigator.mediaDevices.getUserMedia({video:true, audio:true}).then(function(s){ window._camTestStream=s; var v=document.getElementById('camTestVid'); if(v) v.srcObject=s; document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Camera works. Tap ← Back to Video Call to return, then tap Start Video / Audio Call.</div>'; }).catch(function(e){ document.getElementById('videoMsg').innerHTML='<div class="alert alert-danger">Camera still blocked ('+(e&&e.name||'')+'). Change it in the browser site settings, then tap Test my camera only again. <button class="btn btn-sm btn-secondary ms-2" onclick="exitCamTest()">← Back</button></div>'; });
+}
+function exitCamTest(){
+  try{ if(window._camTestStream){ window._camTestStream.getTracks().forEach(function(tr){tr.stop();}); window._camTestStream=null; } }catch(e){}
+  var area=document.getElementById('videoArea'); if(area && window._prevVideoArea) area.innerHTML=window._prevVideoArea;
+  document.getElementById('videoMsg').innerHTML='<div class="alert alert-info">Back to Video Call. Tap Start Video Call (or Start Audio Only) to call the other person.</div>';
 }
 function endVideoCall(){ window._callConnected=false; try{ clearInterval(window._callTimer); }catch(e){}
   try{
