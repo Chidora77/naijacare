@@ -314,6 +314,7 @@ async function loadInbox(){
           window._callAllowed=false; var _vm=document.getElementById('videoMsg'); if(_vm) _vm.innerHTML='<div class="alert alert-secondary">They DECLINED your call. Tap Ring Again to try again, or End Call.</div>';
           var _rm=document.getElementById('remoteMsg'); if(_rm) _rm.textContent='Call declined by the other person.';
         }
+        if(b.indexOf('VIDEO ENDED')===0 && String(m.sender_id)===String(otherUserId())){ stopRing(); try{ if(!window._endedSent){ window._endedSent=true; } }catch(e){} try{ var _vm2=document.getElementById('videoMsg'); if(_vm2) _vm2.innerHTML='<div class="alert alert-secondary">The other person ended the call.</div>'; }catch(e){} try{ if(window._callConnected || (document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none')){ window._endedSent=true; endVideoCallLocal(); } }catch(e){} }
         // If we are sitting in Video and a fresh VIDEO CALL invite arrived, show Accept UI (not auto-answer)
         if((b.indexOf('VIDEO CALL')===0 || b.indexOf('AUDIO CALL')===0) && String(m.sender_id)===String(otherUserId()) && String(m.receiver_id)===String(user.id)){
           try{ var _age=(Date.now()-new Date(m.created_at).getTime())/60000; if(_age<10 && document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none' && !window._callConnected && !window._iAccepted) showAcceptUI(m.sender_name); }catch(e){}
@@ -326,6 +327,7 @@ async function loadInbox(){
       if(String(m.body||'').indexOf('VIDEO PEER:')===0) return false;
       if(String(m.body||'').indexOf('VIDEO ACCEPTED')===0) return false;
       if(String(m.body||'').indexOf('VIDEO DECLINED')===0) return false;
+      if(String(m.body||'').indexOf('VIDEO ENDED')===0) return false;
       if(String(m.receiver_id)!==String(user.id)) return false;
       if(_disAt && (Date.now()-_disAt)<10*60*1000 && (String(m.body||'').indexOf('VIDEO CALL')===0 || String(m.body||'').indexOf('AUDIO CALL')===0)){ try{ if(new Date(m.created_at).getTime() < _disAt) return false; }catch(e){ return false; } }
       if(seen.indexOf(msgKey(m))!==-1) return false;
@@ -340,17 +342,16 @@ async function loadInbox(){
       return true;
     });
     var box=document.getElementById('inboxNotify'); if(!box) return;
-    if(!unread.length){ box.style.display='none'; box.innerHTML=''; return; }
+    if(!unread.length){ box.style.display='none'; box.innerHTML=''; try{ if(!window._callConnected) stopRing(); }catch(e){} return; }
     // Group by sender so Dr Akin sees "2 from Emeka, 1 from Test" not 3 separate banners
     var bySender={};
     unread.forEach(function(m){ var k=m.sender_id; if(!bySender[k]) bySender[k]={name:m.sender_name||k, id:k, msgs:[]}; bySender[k].msgs.push(m); });
-    box.style.display='block';
-    box.innerHTML=Object.keys(bySender).map(function(k){
+    box.style.display='block'; try{ var _hasCall=unread.some(function(m){ var _b=String(m.body||''); return _b.indexOf('VIDEO CALL')===0 || _b.indexOf('AUDIO CALL')===0; }); if(_hasCall) startRing(); else stopRing(); }catch(e){} box.innerHTML=Object.keys(bySender).map(function(k){
       var g=bySender[k];
       var isVideo=g.msgs.some(function(m){ return String(m.body||'').indexOf('VIDEO CALL')===0; });
       var isAudio=g.msgs.some(function(m){ return String(m.body||'').indexOf('AUDIO CALL')===0; });
-      if(isAudio) return '<div class="alert alert-danger"><b>🎤 AUDIO CALL from '+g.name+' ('+g.id+')</b><br><small>The patient is waiting on an audio-only call. Tap Join Audio - no camera needed.</small><br><button class="btn btn-sm btn-danger mt-1" data-id="'+g.id+'" onclick="joinAudioFromInbox(this.dataset.id)">Join Audio</button> <button class="btn btn-sm btn-outline-secondary mt-1" onclick="dismissInbox()">Dismiss</button></div>';
-      if(isVideo) return '<div class="alert alert-danger"><b>📹 VIDEO CALL from '+g.name+' ('+g.id+')</b><br><small>The patient is waiting in Video now. Tap Join Video - do not wait.</small><br><button class="btn btn-sm btn-danger mt-1" data-id="'+g.id+'" onclick="joinVideoFromInbox(this.dataset.id)">Join Video</button> <button class="btn btn-sm btn-outline-secondary mt-1" onclick="dismissInbox()">Dismiss</button></div>';
+      if(isAudio) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 AUDIO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">Tap Accept - that IS Join.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
+      if(isVideo) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 VIDEO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">The patient is waiting. Tap Accept - that IS Join. No second button.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
       }).join('');
   }catch(e){}
 }
@@ -390,7 +391,7 @@ async function loadMessages(){
     markMsgsSeen(d); loadInbox();
     var box=document.getElementById('msgs'); if(!box) return;
     if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
-    d=d.filter(function(m){ var b=String(m.body||''); return b.indexOf('VIDEO CALL')!==0 && b.indexOf('AUDIO CALL')!==0 && b.indexOf('VIDEO PEER:')!==0 && b.indexOf('VIDEO ACCEPTED')!==0 && b.indexOf('VIDEO DECLINED')!==0; });
+    d=d.filter(function(m){ var b=String(m.body||''); return b.indexOf('VIDEO CALL')!==0 && b.indexOf('AUDIO CALL')!==0 && b.indexOf('VIDEO PEER:')!==0 && b.indexOf('VIDEO ACCEPTED')!==0 && b.indexOf('VIDEO DECLINED')!==0 && b.indexOf('VIDEO ENDED')!==0; });
     if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
     box.innerHTML=d.map(function(m){
       var r=String(m.sender_role||'').toLowerCase();
@@ -637,16 +638,22 @@ function declineIncomingCall(){
 // HANDSHAKE: no video flows until the other side taps Accept. This makes auto-answer impossible,
 // even if the other phone is still on an old cached page - old page never sends VIDEO ACCEPTED, so no video.
 
-function showCallOverlay(name){ try{ var o=document.getElementById('callOverlay'); if(o){ o.style.display='block'; var f=document.getElementById('callOverlayFrom'); if(f) f.textContent=(name||chatPeerName||otherUserId()||'Someone')+' is calling you'; } }catch(e){} }
+
+var _ringCtx=null, _ringTimer=null;
+function unlockAudio(){ try{ if(!_ringCtx) _ringCtx=new (window.AudioContext||window.webkitAudioContext)(); if(_ringCtx.state==='suspended') _ringCtx.resume(); }catch(e){} }
+try{ document.addEventListener('touchstart', unlockAudio, {once:true}); document.addEventListener('click', unlockAudio); }catch(e){}
+function startRing(){ unlockAudio(); try{ if(navigator.vibrate) navigator.vibrate([400,200,400,200,400]); }catch(e){} if(_ringTimer) return; var beep=function(){ try{ if(!_ringCtx) _ringCtx=new (window.AudioContext||window.webkitAudioContext)(); if(_ringCtx.state==='suspended') _ringCtx.resume(); var o=_ringCtx.createOscillator(), g=_ringCtx.createGain(); o.type='sine'; o.frequency.value=880; g.gain.value=0.3; o.connect(g); g.connect(_ringCtx.destination); o.start(); o.stop(_ringCtx.currentTime+0.6); setTimeout(function(){ try{ var o2=_ringCtx.createOscillator(), g2=_ringCtx.createGain(); o2.type='sine'; o2.frequency.value=880; g2.gain.value=0.3; o2.connect(g2); g2.connect(_ringCtx.destination); o2.start(); o2.stop(_ringCtx.currentTime+0.6); }catch(e){} }, 800); }catch(e){} try{ if(navigator.vibrate) navigator.vibrate([400,200,400]); }catch(e){} }; beep(); _ringTimer=setInterval(beep, 2200); }
+function stopRing(){ try{ if(_ringTimer){ clearInterval(_ringTimer); _ringTimer=null; } if(navigator.vibrate) navigator.vibrate(0); }catch(e){} }
+function showCallOverlay(name){ startRing(); try{ var o=document.getElementById('callOverlay'); if(o){ o.style.display='block'; var f=document.getElementById('callOverlayFrom'); if(f) f.textContent=(name||chatPeerName||otherUserId()||'Someone')+' is calling you'; } }catch(e){} }
 function hideCallOverlay(){ try{ var o=document.getElementById('callOverlay'); if(o) o.style.display='none'; }catch(e){} }
-function showAcceptUI(senderName){
+function showAcceptUI(senderName){ startRing();
   var vm=document.getElementById('videoMsg'); if(!vm) return;
   if(vm.innerHTML.indexOf('acceptCallViaMessage')!==-1) return; // already showing
   vm.innerHTML='<div class="alert alert-danger"><b>📞 Incoming video call from '+(senderName||chatPeerName||otherUserId()||'the other person')+'</b><br>The caller is waiting. Nothing will connect until you tap Accept.<br><button class="btn btn-success mt-2" onclick="acceptCallViaMessage()">✅ Accept Call</button> <button class="btn btn-danger mt-2" onclick="declineCallViaMessage()">❌ Decline</button></div>';
   var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Incoming call - tap Accept to answer.';
   showCallOverlay(senderName);
 }
-function acceptCallViaMessage(){
+function acceptCallViaMessage(){ stopRing();
   try{
     var recv=otherUserId(); if(!recv){ alert('No caller to accept.'); return; }
     hideCallOverlay();
@@ -658,7 +665,7 @@ function acceptCallViaMessage(){
     fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){});
   }catch(e){ alert('Accept failed: '+e.message); }
 }
-function declineCallViaMessage(){
+function declineCallViaMessage(){ stopRing();
   try{
     var recv=otherUserId(); if(recv) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO DECLINED - I declined your call.'})}).catch(function(){});
   }catch(e){}
@@ -666,7 +673,7 @@ function declineCallViaMessage(){
   document.getElementById('videoMsg').innerHTML='<div class="alert alert-secondary">Call declined. The caller will see Declined.</div>';
   var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Call declined.';
 }
-function startVideoCall(){ window._videoInviteSent=false;
+function startVideoCall(){ window._endedSent=false; window._iAccepted=window._iAccepted||false; window._videoInviteSent=false;
   if(peerObj && localStream && !peerObj.destroyed){
     // 2nd call: peer already exists, so 'open' will NOT fire again - so we MUST resend the invite here, or the other person never gets the 2nd call.
     try{ localStream.getAudioTracks().forEach(function(tr){ tr.enabled=true; }); }catch(e){}
@@ -736,7 +743,7 @@ function startVideoCall(){ window._videoInviteSent=false;
 }
 function attachCall(call){
   if(!call) return;
-  call.on('stream', function(remoteStream){ window._callConnected=true; hideCallOverlay(); try{ clearInterval(window._callTimer); }catch(e){}
+  call.on('stream', function(remoteStream){ window._callConnected=true; hideCallOverlay(); stopRing(); try{ clearInterval(window._callTimer); }catch(e){}
     try{ var AC2=window.AudioContext||window.webkitAudioContext; if(AC2){ var ac2=new AC2(); if(ac2.state==='suspended') ac2.resume(); } }catch(e){}
     var ra=document.getElementById('remoteAudio'); if(ra){ ra.muted=false; ra.volume=1; ra.srcObject=remoteStream; try{ var pr2=ra.play(); if(pr2&&pr2.catch) pr2.catch(function(){}); }catch(e){} }
     var rv=document.getElementById('remoteVid'); if(rv){ rv.muted=true; rv.volume=0; rv.srcObject=remoteStream; try{ var pr=rv.play(); if(pr&&pr.catch) pr.catch(function(){}); }catch(e){} var at=remoteStream.getAudioTracks&&remoteStream.getAudioTracks(); if(!at||!at.length){ var rm2=document.getElementById('remoteMsg'); if(rm2) rm2.textContent='Connected - VIDEO only, no mic from the other person. Ask them to allow Microphone and tap Start again.'; } } var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Connected.'; document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Video connected. If you hear a weird echo / squeal, the 2 phones are in the SAME room - move them to different rooms. That sound is feedback, not the app.</div>'; });
@@ -778,7 +785,7 @@ function exitCamTest(){
   var area=document.getElementById('videoArea'); if(area && window._prevVideoArea) area.innerHTML=window._prevVideoArea;
   document.getElementById('videoMsg').innerHTML='<div class="alert alert-info">Back to Video Call. Tap Start Video Call (or Start Audio Only) to call the other person.</div>';
 }
-function endVideoCall(){ hideCallOverlay(); window._callConnected=false; try{ clearInterval(window._callTimer); }catch(e){}
+function endVideoCall(){ hideCallOverlay(); stopRing(); window._callConnected=false; try{ if(!window._endedSent){ window._endedSent=true; var _r=otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ENDED - The other person ended the call.'})}).catch(function(){}); } }catch(e){} try{ clearInterval(window._callTimer); }catch(e){}
   try{
     var other=otherPeerId().replace('naijacare-','').toUpperCase();
     // Tell the other side the call ended, so their banner dies too
