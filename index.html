@@ -292,10 +292,30 @@ async function loadInbox(){
     // FIX: a message is NOT unread if I already replied to it AFTER it arrived - even on another phone / after re-login.
     // Old code only checked localStorage 'seen' on this phone, so a replied message kept banner-ing on every login.
     try{ if(!window._remotePeerIds) window._remotePeerIds={}; d.forEach(function(m){ var b=String(m.body||''); if(b.indexOf('VIDEO PEER:')===0){ var pid=b.replace('VIDEO PEER:','').trim(); if(pid) window._remotePeerIds[m.sender_id]=pid; } }); }catch(e){}
+    try{
+      // HANDSHAKE via messages: if the other side Accepted, we are now allowed to call them
+      d.forEach(function(m){
+        var b=String(m.body||'');
+        if(b.indexOf('VIDEO ACCEPTED')===0 && String(m.sender_id)===String(otherUserId())){
+          if(!window._callAllowed){ window._callAllowed=true; window._waitingForAccept=false; }
+          try{ if(document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none' && !window._callConnected && peerObj && localStream){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){}
+        }
+        if(b.indexOf('VIDEO DECLINED')===0 && String(m.sender_id)===String(otherUserId())){
+          window._callAllowed=false; var _vm=document.getElementById('videoMsg'); if(_vm) _vm.innerHTML='<div class="alert alert-secondary">They DECLINED your call. Tap Ring Again to try again, or End Call.</div>';
+          var _rm=document.getElementById('remoteMsg'); if(_rm) _rm.textContent='Call declined by the other person.';
+        }
+        // If we are sitting in Video and a fresh VIDEO CALL invite arrived, show Accept UI (not auto-answer)
+        if((b.indexOf('VIDEO CALL')===0 || b.indexOf('AUDIO CALL')===0) && String(m.sender_id)===String(otherUserId()) && String(m.receiver_id)===String(user.id)){
+          try{ var _age=(Date.now()-new Date(m.created_at).getTime())/60000; if(_age<10 && document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none' && !window._callConnected && !window._iAccepted) showAcceptUI(m.sender_name); }catch(e){}
+        }
+      });
+    }catch(e){}
     try{ if(document.getElementById('videoBox') && document.getElementById('videoBox').style.display!=='none' && !window._callConnected && peerObj && localStream && window._remotePeerIds[otherUserId()]){ peerCall=peerObj.call(window._remotePeerIds[otherUserId()], localStream); attachCall(peerCall); } }catch(e){}
     var _disAt=0; try{ _disAt=parseInt(localStorage.getItem('naijacare_dismissed_'+user.id)||'0',10)||window._dismissedAt||0; }catch(e){}
     var unread=d.filter(function(m){
       if(String(m.body||'').indexOf('VIDEO PEER:')===0) return false;
+      if(String(m.body||'').indexOf('VIDEO ACCEPTED')===0) return false;
+      if(String(m.body||'').indexOf('VIDEO DECLINED')===0) return false;
       if(String(m.receiver_id)!==String(user.id)) return false;
       if(_disAt && (Date.now()-_disAt)<10*60*1000 && (String(m.body||'').indexOf('VIDEO CALL')===0 || String(m.body||'').indexOf('AUDIO CALL')===0)){ try{ if(new Date(m.created_at).getTime() < _disAt) return false; }catch(e){ return false; } }
       if(seen.indexOf(msgKey(m))!==-1) return false;
@@ -333,7 +353,7 @@ function joinVideoFromInbox(senderId){
   if(role==='Patient'){ selectedDoctor=doctors.find(function(d){return String(d.doctor_id)===String(senderId);})||selectedDoctor; openVideo(senderId); }
   else { chatPeerId=senderId; selectedPatientId=senderId; openVideo(); }
   // If already in Video with a live peer, just retry - do NOT restart (restarting forced the 2nd click)
-  if(peerObj && localStream && !peerObj.destroyed && document.getElementById('videoBox').style.display!=='none'){ try{ if(otherPeerId() && otherPeerId()!=='naijacare-'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){} return; }
+  if(peerObj && localStream && !peerObj.destroyed && document.getElementById('videoBox').style.display!=='none'){ try{ if(window._callAllowed && otherPeerId() && otherPeerId()!=='naijacare-'){ peerCall=peerObj.call(otherPeerId(), localStream); attachCall(peerCall); } }catch(e){} return; }
   setTimeout(function(){ startVideoCall(); }, 400);
 }
 function joinAudioFromInbox(senderId){
@@ -360,7 +380,7 @@ async function loadMessages(){
     markMsgsSeen(d); loadInbox();
     var box=document.getElementById('msgs'); if(!box) return;
     if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
-    d=d.filter(function(m){ var b=String(m.body||''); return b.indexOf('VIDEO CALL')!==0 && b.indexOf('AUDIO CALL')!==0 && b.indexOf('VIDEO PEER:')!==0; });
+    d=d.filter(function(m){ var b=String(m.body||''); return b.indexOf('VIDEO CALL')!==0 && b.indexOf('AUDIO CALL')!==0 && b.indexOf('VIDEO PEER:')!==0 && b.indexOf('VIDEO ACCEPTED')!==0 && b.indexOf('VIDEO DECLINED')!==0; });
     if(!d.length){ box.innerHTML='<div class="text-muted">Consultation started. No messages yet - type below.</div>'; return; }
     box.innerHTML=d.map(function(m){
       var r=String(m.sender_role||'').toLowerCase();
@@ -595,12 +615,39 @@ function ringAgain(){ try{ localStorage.removeItem('naijacare_dismissed_'+user.i
 function acceptIncomingCall(){
   var call=window._pendingCall; if(!call){ alert('No incoming call - the other person may have hung up. Tap Start to call them.'); return; }
   window._pendingCall=null;
-  try{ if(localStream) localStream.getAudioTracks().forEach(function(tr){ tr.enabled=true; }); peerCall=call; call.answer(localStream); attachCall(call); document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Call accepted - you are now connected.</div>'; }catch(e){ alert('Could not accept: '+e.message); }
+  try{ if(localStream) localStream.getAudioTracks().forEach(function(tr){ tr.enabled=true; }); peerCall=call; call.answer(localStream); attachCall(call); try{ var _r=otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){}); }catch(e){} document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">Call accepted - you are now connected.</div>'; }catch(e){ alert('Could not accept: '+e.message); }
 }
 function declineIncomingCall(){
   var call=window._pendingCall; window._pendingCall=null;
   try{ if(call) call.close(); }catch(e){} try{ if(peerCall) peerCall.close(); }catch(e){}
   document.getElementById('videoMsg').innerHTML='<div class="alert alert-secondary">Call declined. Ask the other person to tap End Call and try again, or tap Ring Again.</div>';
+  var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Call declined.';
+}
+
+// HANDSHAKE: no video flows until the other side taps Accept. This makes auto-answer impossible,
+// even if the other phone is still on an old cached page - old page never sends VIDEO ACCEPTED, so no video.
+function showAcceptUI(senderName){
+  var vm=document.getElementById('videoMsg'); if(!vm) return;
+  if(vm.innerHTML.indexOf('acceptCallViaMessage')!==-1) return; // already showing
+  vm.innerHTML='<div class="alert alert-danger"><b>📞 Incoming video call from '+(senderName||chatPeerName||otherUserId()||'the other person')+'</b><br>The caller is waiting. Nothing will connect until you tap Accept.<br><button class="btn btn-success mt-2" onclick="acceptCallViaMessage()">✅ Accept Call</button> <button class="btn btn-danger mt-2" onclick="declineCallViaMessage()">❌ Decline</button></div>';
+  var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Incoming call - tap Accept to answer.';
+}
+function acceptCallViaMessage(){
+  try{
+    var recv=otherUserId(); if(!recv){ alert('No caller to accept.'); return; }
+    fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){});
+    window._iAccepted=true; window._callAllowed=true;
+    document.getElementById('videoMsg').innerHTML='<div class="alert alert-success">You accepted - waiting for the caller to connect (a few seconds)...</div>';
+    // Make sure our peer is up so their call can reach us
+    if(!peerObj || !localStream) setTimeout(function(){ startVideoCall(); }, 300);
+  }catch(e){ alert('Accept failed: '+e.message); }
+}
+function declineCallViaMessage(){
+  try{
+    var recv=otherUserId(); if(recv) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:recv,body:'VIDEO DECLINED - I declined your call.'})}).catch(function(){});
+  }catch(e){}
+  window._iAccepted=false; window._callAllowed=false;
+  document.getElementById('videoMsg').innerHTML='<div class="alert alert-secondary">Call declined. The caller will see Declined.</div>';
   var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Call declined.';
 }
 function startVideoCall(){ window._videoInviteSent=false;
@@ -631,14 +678,17 @@ function startVideoCall(){ window._videoInviteSent=false;
         if(role==='Doctor'){
           try{ var pid2=chatPeerId||selectedPatientId||''; if(pid2) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:pid2,body:'VIDEO CALL - Doctor is calling you. Tap Join Video to answer.'})}).catch(function(){}); }catch(e){}
         }
-        window._callTries=0; window._callTimer=setInterval(function(){
+        window._callTries=0; window._waitingForAccept=true; window._callAllowed=false;
+        window._callTimer=setInterval(function(){
           if(window._callConnected) { clearInterval(window._callTimer); return; }
           window._callTries++;
-          var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent='Calling the other person... try '+window._callTries+' - they must tap Start Video on their phone too.';
+          var rm=document.getElementById('remoteMsg');
+          if(!window._callAllowed){ if(rm) rm.textContent='Waiting for the other person to tap Accept... try '+window._callTries+' - they must tap Join, then Accept. No video is sent until they Accept.'; return; }
+          if(rm) rm.textContent='They Accepted - connecting... try '+window._callTries;
           try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
           if(window._callTries===10){ var vm=document.getElementById('videoMsg'); if(vm) vm.innerHTML='<div class="alert alert-warning">Still not connected - the other person has NOT tapped Start / Join yet. Keep this screen open - it keeps calling. If the doctor sees NO red banner on Home, tap Ring Again below - it sends a fresh invite.</div>'; } if(window._callTries>=60){ clearInterval(window._callTimer); var vm2=document.getElementById('videoMsg'); if(vm2) vm2.innerHTML='<div class="alert alert-warning">Still not connected after 3 minutes - the other person never opened Video. Tap Retry call to try again.</div>'; }
         }, 3000);
-        try{ peerCall=peerObj.call(otherPeerId(), stream); attachCall(peerCall); }catch(e){}
+        // No immediate call - wait for VIDEO ACCEPTED. Immediate call is what let the old phone auto-answer.
       } else {
         var rm=document.getElementById('remoteMsg'); if(rm) rm.textContent=(role==='Doctor'?'Doctor: open Chat with the patient first (Chat with patient), then tap Video - so the app knows who to call.':'You are online - waiting for the other person...');
       }
