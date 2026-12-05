@@ -350,14 +350,29 @@ async function loadInbox(){
       var g=bySender[k];
       var isVideo=g.msgs.some(function(m){ return String(m.body||'').indexOf('VIDEO CALL')===0; });
       var isAudio=g.msgs.some(function(m){ return String(m.body||'').indexOf('AUDIO CALL')===0; });
-      if(isAudio) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 AUDIO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">Tap Accept - that IS Join.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
-      if(isVideo) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 VIDEO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">The patient is waiting. Tap Accept - that IS Join. No second button.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
+      if(isAudio) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 AUDIO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">Tap Accept - that IS Join.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;pointer-events:auto;touch-action:manipulation;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;pointer-events:auto;touch-action:manipulation;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
+      if(isVideo) return '<div class="alert alert-danger" style="padding:16px;"><b style="font-size:20px;">📞 VIDEO CALL from '+g.name+' ('+g.id+')</b><br><small style="font-size:15px;">The patient is waiting. Tap Accept - that IS Join. No second button.</small><br><button class="btn btn-success btn-lg mt-2" style="width:100%;font-size:22px;padding:14px;pointer-events:auto;touch-action:manipulation;" data-id="'+g.id+'" onclick="acceptCallFromBanner(this.dataset.id)">✅ ACCEPT CALL</button><br><button class="btn btn-danger btn-lg mt-2" style="width:100%;font-size:20px;padding:12px;pointer-events:auto;touch-action:manipulation;" data-id="'+g.id+'" onclick="declineCallFromBanner(this.dataset.id)">❌ DECLINE</button></div>';
       }).join('');
   }catch(e){}
 }
 function dismissInbox(){
   try{ window._dismissedAt=Date.now(); try{ localStorage.setItem('naijacare_dismissed_'+user.id, String(Date.now())); }catch(e){} }catch(e){}
   try{ fetch('/api/messages?user_id='+encodeURIComponent(user.id)).then(function(r){return r.json();}).then(function(d){ if(Array.isArray(d)){ markMsgsSeen(d.filter(function(m){ return String(m.receiver_id)===String(user.id); })); } var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }).catch(function(){ var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }); }catch(e){ var box=document.getElementById('inboxNotify'); if(box){ box.style.display='none'; box.innerHTML=''; } }
+}
+
+function acceptCallFromBanner(senderId){
+  stopRing(); unlockAudio();
+  try{ window._bannerLocked=true; var _box=document.getElementById('inboxNotify'); if(_box){ _box.innerHTML='<div class="alert alert-success" style="padding:16px;font-size:18px;">✅ Accepting... opening Video now.</div>'; } }catch(e){}
+  window._iAccepted=true; window._callAllowed=true;
+  try{ var _r=senderId; if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO ACCEPTED - I accepted your call. Connecting now.'})}).catch(function(){}); }catch(e){}
+  setTimeout(function(){ try{ window._bannerLocked=false; }catch(e){} }, 15000);
+  try{ joinVideoFromInbox(senderId); }catch(e){ alert('Accept failed: '+e.message); }
+}
+function declineCallFromBanner(senderId){
+  stopRing();
+  try{ window._bannerLocked=true; var _box=document.getElementById('inboxNotify'); if(_box){ _box.innerHTML='<div class="alert alert-secondary" style="padding:16px;font-size:18px;">❌ Declined.</div>'; } }catch(e){}
+  try{ var _r=senderId||otherUserId(); if(_r) fetch('/api/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_id:user.id,sender_name:user.name||user.id,sender_role:role,receiver_id:_r,body:'VIDEO DECLINED - I declined your call.'})}).catch(function(){}); }catch(e){}
+  setTimeout(function(){ try{ window._bannerLocked=false; try{ dismissInbox(); }catch(e){} }catch(e){} }, 800);
 }
 function joinVideoFromInbox(senderId){
   try{ fetch('/api/messages?user_id='+encodeURIComponent(user.id)).then(function(r){return r.json();}).then(function(d){ if(Array.isArray(d)) markMsgsSeen(d.filter(function(m){ return String(m.sender_id)===String(senderId) && String(m.receiver_id)===String(user.id); })); }); }catch(e){}
